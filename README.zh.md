@@ -1,0 +1,113 @@
+# MemoraX 飞书群项目桥接
+
+[English](README.md) | 简体中文
+
+一个 DeepSeek Harness（DSH）插件：把
+[`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepseek-ai/dsh-im-bundle)
+的「机器人」页面中由**飞书 / Lark 机器人**接纳的群聊，绑定到独立的
+[MemoraX](https://platform.memoraxai.com/) 项目，并使用该项目的专属读写 API Key。
+
+**一个飞书群 → 一个项目。** 未绑定的群会被直接拒绝，不会回退到其他项目。
+
+## 功能
+
+- `memorax_feishu_search`：检索当前飞书群绑定项目的团队记忆。
+- `memorax_feishu_remember`：保存决议、待办、踩坑或团队事实。
+- `memorax_feishu_project_status`：查看当前飞书群绑定的项目。
+- 从当前 IM 回合的触发消息（`ctx.im.sessions.trigger`）取得飞书群聊；群
+  `chat_id` 经 SHA-256 截断成不透明 namespace，不把原始 chat id 发给 MemoraX。
+- 直接调用 MemoraX 官方 API，不依赖 MemoraX Code。
+- 只有飞书 / Lark **群聊**（含话题群）可以使用；私聊和 QQ 群聊会被拒绝。
+
+## 前置条件
+
+- 支持 IM 宿主的 DSH（已用 Desktop `0.3.0-rc.4` + `@deepseek-ai/dsh-im-bundle`
+  `0.3.0-rc.4` 验证）。
+- 已通过「机器人」页面创建飞书 / Lark 机器人，并把它邀请进目标群聊。
+- 一个 MemoraX 项目及其专属读写 API Key。
+- Node.js 20.3+（运行命名空间辅助脚本）。
+
+## 安装
+
+在 DSH Desktop 的 **插件 → 添加插件** 中安装本目录（含 `package.json`），或用 CLI：
+
+```bash
+npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memorax-feishu-bridge
+```
+
+安装后左侧栏的 **机器人** 页面照常使用；本插件只注册三个 `memorax_feishu_*` 工具。
+
+## 绑定一个飞书群
+
+1. 取得群聊的 chat id（`oc_...`）。可以在该群给机器人发一条消息，消息头
+   `<im-chat key="lark:cli_xxx|oc_xxx" … />` 中 `|` 之后的部分就是它；也可以
+   用飞书 API 列出机器人所在的群。
+2. 计算 namespace：
+
+   ```bash
+   node scripts/feishu-namespace.mjs oc_xxxxxxxx
+   # t4-feishugroup-<sha256 前 16 位十六进制>
+   ```
+
+3. 在 MemoraX Console 的项目里创建一个 **读取 + 写入** API Key，并把它加到 DSH
+   凭据文件（`~/.dsh/.credentials.yaml`）的 `refs` 下：
+
+   ```yaml
+   refs:
+     MEMORAX_TEAM_FEISHU_<HASH>: "<你的读写 API Key>"
+   ```
+
+4. 把 [`bindings.example.json`](bindings.example.json) 复制为
+   `~/.dsh/feishu-memorax-bindings.json`，填入第 2 步的 namespace、项目 ID、项目名和凭据引用名：
+
+   ```json
+   {
+     "version": 1,
+     "bindings": {
+       "t4-feishugroup-<hash>": {
+         "projectId": "<MemoraX project id>",
+         "projectName": "<MemoraX project name>",
+         "credentialRef": "MEMORAX_TEAM_FEISHU_<HASH>"
+       }
+     }
+   }
+   ```
+
+   可选的 `defaultNamespace` 只用于在非 IM 的 DSH 会话（例如当前 Web 对话）里本地检查
+   同一个项目，与 QQ 版的约定相同；不需要时可不写。
+
+5. 在群里 @ 机器人：**“这个群的记忆绑定到哪个 MemoraX 项目？”**
+
+## 使用
+
+在群里 @ 机器人：
+
+- “上次我们决定了什么？” → 检索团队记忆
+- “记住：……” → 写入决议、待办、踩坑或团队事实
+- “这个群的记忆写到哪个项目？” → 查看项目绑定
+
+由 Agent 决定何时调用这些工具，不是每条消息自动写回。
+
+## 解析规则与限制
+
+- 工具调用时先看当前 DSH 会话是否由 IM 宿主托管（`ctx.im.sessions.of`），再取
+  本回合触发消息的 `chat`（`ctx.im.sessions.trigger`），校验它是飞书 / Lark 群聊，
+  然后用 `sha256(chat_id)[:16]` 生成 namespace 并查绑定表；查不到就拒绝。
+- `chat` 是可选参数。同一轮次混入来自多个群的消息时，把对应消息
+  `<im-chat key="…">` 里的 key（或 chat id）传给 `chat` 即可精确指定。省略时使用
+  触发本回合的消息所在群。
+- 未由 IM 宿主托管的普通 DSH 会话（如当前 Web 对话）只有在注册表配置了
+  `defaultNamespace` 时才能使用这些工具。
+- 记忆读写按群隔离（各自 namespace），但 DSH IM 的**分派会话本身**是同一个机器人
+  跨群共享的（见 `dsh-im` 的说明）；本插件不改变 IM 宿主共享上下文的这一设计。
+
+## 相关插件
+
+- [MemoraX QQ Project Bridge](https://github.com/LeoGoat2004/dsh-memorax-qq-bridge)：基于 `@tencent-connect/dsh-qqbot` 的 QQ 版。
+
+## 参与贡献
+
+欢迎提交 issue 和 pull request。提交前请先运行 `npm test`；issue 里请不要包含真实的
+API Key、chat id 或群聊内容。
+
+架构说明见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)，安全说明见 [SECURITY.md](SECURITY.md)，许可证见 [LICENSE](LICENSE)。

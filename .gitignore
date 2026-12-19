@@ -1,0 +1,20 @@
+# dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# local secrets and deployment-specific bindings
+.env
+.env.*
+.credentials.yaml
+.credentials*.tmp
+feishu-memorax-bindings.json
+bindings.json
+*.tmp
+
+# local tooling and editor state
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/

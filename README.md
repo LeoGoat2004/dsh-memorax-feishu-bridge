@@ -1,0 +1,110 @@
+# MemoraX Feishu Group Bridge
+
+English | [简体中文](README.zh.md)
+
+A DeepSeek Harness (DSH) plugin that binds each Feishu / Lark group chat served by
+the [`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepseek-ai/dsh-im-bundle)
+IM connector to its own [MemoraX](https://platform.memoraxai.com/) project, using
+a project-scoped read/write API key.
+
+**One Feishu group → one project.** Unbound groups are rejected and never fall
+back to another project.
+
+## Features
+
+- `memorax_feishu_search` — search the group's bound MemoraX project.
+- `memorax_feishu_remember` — save decisions, todos, pitfalls, or team facts.
+- `memorax_feishu_project_status` — show which project the current group uses.
+- Resolves the current Feishu group from the IM turn's trigger message
+  (`ctx.im.sessions.trigger`); the namespace is an opaque SHA-256 prefix of the
+  chat id (the raw chat id is not sent to MemoraX).
+- Calls the official MemoraX API directly. No MemoraX Code dependency.
+- Only Feishu / Lark **group** chats (including topic groups) are accepted;
+  direct chats and QQ groups are rejected.
+
+## Requirements
+
+- DSH with the IM host (tested with Desktop `0.3.0-rc.4` and
+  `@deepseek-ai/dsh-im-bundle` `0.3.0-rc.4`).
+- A Feishu / Lark bot created on the **机器人** page and invited to the target group.
+- A MemoraX project and a read/write API key scoped to that project.
+- Node.js 20.3+ for the namespace helper script.
+
+## Install
+
+Install this directory (the folder containing `package.json`) via **Plugins → Add
+plugin** in DSH Desktop, or with the CLI:
+
+```bash
+npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memorax-feishu-bridge
+```
+
+## Bind a Feishu group
+
+1. Get the group's chat id (`oc_...`): send the bot a message in the group and
+   take the part after `|` in the `<im-chat key="lark:cli_xxx|oc_xxx" … />` header,
+   or list the bot's chats through the Feishu API.
+2. Compute the namespace:
+
+   ```bash
+   node scripts/feishu-namespace.mjs oc_xxxxxxxx
+   # t4-feishugroup-<first 16 hex chars of the SHA-256>
+   ```
+
+3. Create a **read + write** API key for the MemoraX project and add it under `refs`
+   in the DSH credential file (`~/.dsh/.credentials.yaml`):
+
+   ```yaml
+   refs:
+     MEMORAX_TEAM_FEISHU_<HASH>: "<your read/write API key>"
+   ```
+
+4. Copy [`bindings.example.json`](bindings.example.json) to
+   `~/.dsh/feishu-memorax-bindings.json` and fill in the namespace, project id,
+   project name, and credential reference:
+
+   ```json
+   {
+     "version": 1,
+     "bindings": {
+       "t4-feishugroup-<hash>": {
+         "projectId": "<MemoraX project id>",
+         "projectName": "<MemoraX project name>",
+         "credentialRef": "MEMORAX_TEAM_FEISHU_<HASH>"
+       }
+     }
+   }
+   ```
+
+   The optional `defaultNamespace` only lets non-IM DSH sessions (for example the
+   Web chat) inspect the same project locally, matching the QQ bridge convention.
+
+5. Mention the bot in the group: **“Which MemoraX project is this group bound to?”**
+
+## Resolution and limits
+
+- On each tool call the plugin checks that the DSH session is IM-hosted
+  (`ctx.im.sessions.of`), reads the current turn's trigger message chat
+  (`ctx.im.sessions.trigger`), verifies it is a Feishu / Lark group, derives
+  `sha256(chat_id)[:16]` as the namespace, and looks it up in the binding registry.
+  Missing bindings fail closed.
+- `chat` is an optional tool argument. When a turn mixes messages from several
+  groups, pass the matching `<im-chat key="…">` key (or chat id) explicitly. When
+  omitted, the chat of the message that triggered the turn is used.
+- Non-IM DSH sessions can only use these tools when the registry defines
+  `defaultNamespace`.
+- Memory namespaces are isolated per group, but the DSH IM dispatcher session
+  itself is shared across chats by design (see `dsh-im`); this plugin does not
+  change that.
+
+## Related
+
+- [MemoraX QQ Project Bridge](https://github.com/LeoGoat2004/dsh-memorax-qq-bridge) — the QQ edition built on `@tencent-connect/dsh-qqbot`.
+
+## Contributing
+
+Issues and pull requests are welcome. Run `npm test` before sending a change, and
+never include real API keys, chat ids, or group content in an issue.
+
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md), [SECURITY.md](SECURITY.md), and
+[LICENSE](LICENSE).
