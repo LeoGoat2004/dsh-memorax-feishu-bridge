@@ -28,6 +28,7 @@
   "icon": "./icon.svg",
   "exports": {
     ".": "./src/index.js",
+    "./connection-service": "./src/connection-service.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
