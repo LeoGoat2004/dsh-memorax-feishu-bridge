@@ -2,13 +2,7 @@
 
 English | [简体中文](README.zh.md)
 
-A DeepSeek Harness (DSH) plugin that binds each Feishu / Lark group chat served by
-the [`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepseek-ai/dsh-im-bundle)
-IM connector to its own [MemoraX](https://platform.memoraxai.com/) project, using
-a project-scoped read/write API key.
-
-**One Feishu group → one project.** Unbound groups are rejected and never fall
-back to another project.
+This DSH bridge binds each Feishu / Lark group served by [`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepseek-ai/dsh-im-bundle) to one [MemoraX](https://platform.memoraxai.com/) project with its own credentials. Unbound groups are denied. Role authorization and agent scheduling are outside its scope.
 
 ## Features
 
@@ -26,7 +20,7 @@ back to another project.
 
 - DSH with the IM host (tested with Desktop `0.3.0-rc.4` and
   `@deepseek-ai/dsh-im-bundle` `0.3.0-rc.4`).
-- A Feishu / Lark bot created on the **机器人** page and invited to the target group.
+- A Feishu / Lark bot created on the **Bots** page and invited to the target group.
 - A MemoraX project and a read/write API key scoped to that project.
 - Node.js 20.3+ for the namespace helper script.
 

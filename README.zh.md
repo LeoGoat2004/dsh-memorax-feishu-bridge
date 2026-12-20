@@ -2,12 +2,7 @@
 
 [English](README.md) | 简体中文
 
-一个 DeepSeek Harness（DSH）插件：把
-[`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepseek-ai/dsh-im-bundle)
-的「机器人」页面中由**飞书 / Lark 机器人**接纳的群聊，绑定到独立的
-[MemoraX](https://platform.memoraxai.com/) 项目，并使用该项目的专属读写 API Key。
-
-**一个飞书群 → 一个项目。** 未绑定的群会被直接拒绝，不会回退到其他项目。
+DSH 通过 [`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepseek-ai/dsh-im-bundle) 将每个飞书群绑定到独立的 [MemoraX](https://platform.memoraxai.com/) 项目，按项目凭据显式读写。未绑定即拒绝。此桥接不负责岗位授权或多 Agent 调度。
 
 ## 功能
 
@@ -18,6 +13,14 @@
   `chat_id` 经 SHA-256 截断成不透明 namespace，不把原始 chat id 发给 MemoraX。
 - 直接调用 MemoraX 官方 API，不依赖 MemoraX Code。
 - 只有飞书 / Lark **群聊**（含话题群）可以使用；私聊和 QQ 群聊会被拒绝。
+
+## 供其它 DSH 插件复用
+
+桥还导出 `src/connection-service.js` 的 `createConnectionService`。需要飞书或
+MemoraX 联通能力的插件应调用这个宿主机接口，而不是复制飞书 token、绑定表、
+凭据解析或 Memorax HTTP 客户端。接口只处理连接：状态、绑定、按不透明
+`projectId` 搜索/追加以及收到消息的表情回应；它不读取调用方的角色、笔记或
+记忆网络数据。调用方通过配置提供自己的托管 Bot 判定与凭据引用前缀。
 
 ## 前置条件
 

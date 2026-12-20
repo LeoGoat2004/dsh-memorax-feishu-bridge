@@ -9,9 +9,7 @@ Never open a public issue with:
 - your `~/.dsh/feishu-memorax-bindings.json` file;
 - raw group conversations or memory contents you consider private.
 
-The plugin stores only a credential **reference** in its binding registry. API
-key values belong in the DSH credential store and are resolved on demand. Do
-not put an API key in `cordis.patch.yml`, this repository, or a ticket.
+Store only a credential reference in the binding registry. Resolve API keys through the DSH credential store. Keep keys out of `cordis.patch.yml`, source control, logs, and tickets.
 
 ## Reporting a vulnerability
 

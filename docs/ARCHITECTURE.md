@@ -1,10 +1,8 @@
 # Architecture
 
-## Goal
+## Scope
 
-Make the DSH Agent reached from a Feishu / Lark group use exactly one MemoraX
-project for its team memory, while the Feishu bot itself is the one managed by
-`@deepseek-ai/dsh-im-bundle`.
+The DSH bridge resolves a Feishu / Lark group to one project and rejects unbound requests. Group resolution alone cannot authorize a person to approve a change or accept a task.
 
 ```text
 Feishu group message
@@ -38,8 +36,26 @@ reading any external session map.
 | `src/binding-registry.js` | Reads the user registry; resolves the triggering (or explicitly named) IM chat to `projectId`/`projectName`/`credentialRef`; rejects unbound or non-Feishu chats | Decide which project an API key belongs to |
 | `src/memorax-client.js` | Calls the official REST API; validates response shapes; polls async Add status | Mint keys or manage projects |
 | `src/config.js` | Defaults, `~` expansion, URL normalisation, timeouts | Contain deployment-specific ids |
+| `src/connection-service.js` | Host-facing connection port: project-scoped search/add, status, binding, chat discovery and receipt reaction. Callers supply an opaque project id and bot predicate | Know roles, private notes, memory graphs, or any caller's UI/workflow |
 
 The package has no build step and only uses Node built-ins.
+
+## Host-facing connection service
+
+The three MCP-style tools remain the Feishu team-memory interface for ordinary
+direct use. Other DSH plugins should not copy their HTTP, token, registry or
+credential code. They can call `createConnectionService(ctx, options)` from
+`src/connection-service.js` and receive only connection operations:
+
+- `status`, `bind`, `forProject` / `readLocalBindings`;
+- `searchMemories`, `addMemory`;
+- `acknowledgeReceipt` for delivery feedback reactions.
+
+The caller owns its own domain model and UI. It passes an opaque `projectId`,
+a managed-bot predicate and its credential-reference prefix as configuration;
+the bridge persists the mapping and never reads domain data. This keeps one
+Feishu/MemoraX transport implementation while allowing the memory network to
+evolve independently.
 
 ## Resolution order
 
