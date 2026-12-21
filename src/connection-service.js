@@ -1,6 +1,5 @@
-import fs from 'node:fs/promises'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { normalizeConfig } from './config.js'
 import {
@@ -10,6 +9,9 @@ import {
 import {
   searchProjectMemory, rememberProjectMemory, SEARCH_VIEWS,
 } from './memorax-client.js'
+import { SearchEvidenceStore } from './evidence-store.js'
+import { createBindingState } from './binding-state.js'
+import { createFeishuClient } from './feishu-client.js'
 
 /**
  * Host-facing capability of the Feishu↔Memorax bridge. It owns transport,
@@ -27,109 +29,19 @@ export function createConnectionService(ctx, {
 } = {}) {
   if (!stateDir) throw new Error('连接服务需要 stateDir 保存项目到群的中立映射。')
   const config = normalizeConfig({ registryPath: path.join(homedir(), '.dsh', 'feishu-memorax-bindings.json'), ...overrides })
-  const bindingFile = path.join(stateDir, 'integrations.json')
-  const pendingFile = path.join(stateDir, 'binding-pending.json')
   const credentials = () => ctx.get('credentials')
   const connector = () => ctx.get('imConnector')
   const error = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
-  const searchEvidence = new Map()
+  const evidenceStore = new SearchEvidenceStore()
+  const bindingState = createBindingState({ stateDir, registryPath: config.registryPath, error })
+  const feishu = createFeishuClient({ ctx, error })
+  const { readLocalBindings, readBindingsForWrite, readRegistryForWrite } = bindingState
   let bindChain = Promise.resolve()
 
   function withBindLock(operation) {
     const next = bindChain.then(operation, operation)
     bindChain = next.catch(() => {})
     return next
-  }
-
-  async function jsonRequest(url, { method = 'GET', token, body } = {}) {
-    let response
-    try {
-      response = await fetch(url, {
-        method,
-        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(12000),
-      })
-    } catch { throw error('UNAVAILABLE', '外部服务暂时无法连接，请稍后重试', 503) }
-    const text = await response.text()
-    let data = null
-    try { data = JSON.parse(text) } catch { /* invalid external payload stays private */ }
-    if (!response.ok || !data) throw error('UNAVAILABLE', `外部服务返回错误（HTTP ${response.status}）`, 502)
-    return data
-  }
-
-  async function readJsonFile(file, missingValue) {
-    let text
-    try {
-      text = await fs.readFile(file, 'utf8')
-    } catch (failure) {
-      if (failure?.code === 'ENOENT') return missingValue
-      throw error('UNAVAILABLE', '本地绑定状态无法读取，已停止操作', 503)
-    }
-    try {
-      return JSON.parse(text)
-    } catch {
-      throw error('UNAVAILABLE', '本地绑定状态不是合法 JSON，已停止操作且不会覆盖原文件', 409)
-    }
-  }
-
-  async function writeJsonAtomic(file, value) {
-    await fs.mkdir(path.dirname(file), { recursive: true })
-    const temp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomUUID()}.tmp`)
-    try {
-      await fs.writeFile(temp, JSON.stringify(value, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' })
-      await fs.rename(temp, file)
-    } catch (failure) {
-      try { await fs.rm(temp, { force: true }) } catch { /* best effort */ }
-      throw error('UNAVAILABLE', '本地绑定状态未能原子保存，请由管理员核对', 503)
-    }
-  }
-
-  async function readBindingsForWrite() {
-    const value = await readJsonFile(bindingFile, { version: 1, channels: {} })
-    if (!value || typeof value !== 'object' || Array.isArray(value)
-      || !value.channels || typeof value.channels !== 'object' || Array.isArray(value.channels)) {
-      throw error('UNAVAILABLE', '本地绑定状态格式无效，已停止操作', 409)
-    }
-    return value
-  }
-
-  async function readRegistryForWrite() {
-    try {
-      return await readBindingRegistry(config.registryPath)
-    } catch (failure) {
-      if (/找不到或无法读取/.test(String(failure?.message || ''))) return { version: 1, bindings: {} }
-      throw error('UNAVAILABLE', failure?.message || '绑定注册表无法读取，未覆盖原文件', 409)
-    }
-  }
-
-  async function botSecret(botId) {
-    const record = await credentials()?.readRecord(`im-connector/${botId}`)
-    return record?.kind === 'grant' ? record.payload?.secret : undefined
-  }
-
-  async function feishuChats(bot) {
-    if (bot.platform !== 'lark') return []
-    const secret = await botSecret(bot.id)
-    if (!secret) return []
-    const token = await jsonRequest('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal', {
-      method: 'POST', body: { app_id: bot.appId, app_secret: secret },
-    })
-    if (!token.tenant_access_token) return []
-    const data = await jsonRequest('https://open.feishu.cn/open-apis/im/v1/chats?page_size=100', { token: token.tenant_access_token })
-    return (data.data?.items || []).map(item => ({ id: item.chat_id, name: item.name || '未命名群聊', botId: bot.id }))
-  }
-
-  async function readLocalBindings() {
-    const value = await readJsonFile(bindingFile, { version: 1, channels: {} })
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      throw error('UNAVAILABLE', '本地绑定状态格式无效', 409)
-    }
-    if (value.channels === undefined) return { ...value, channels: {} }
-    if (!value.channels || typeof value.channels !== 'object' || Array.isArray(value.channels)) {
-      throw error('UNAVAILABLE', '本地绑定状态 channels 格式无效', 409)
-    }
-    return value
   }
 
   async function projectChannel(projectId) {
@@ -172,15 +84,17 @@ export function createConnectionService(ctx, {
     let bound = []
     let allNamespaces = []
     try {
-      const raw = JSON.parse(await fs.readFile(config.registryPath, 'utf8'))
-      allNamespaces = Object.keys(raw.bindings || {})
-      bound = Object.entries(raw.bindings || {})
-        .filter(([, value]) => String(value.credentialRef || '').startsWith(credentialPrefix))
-        .map(([namespace, value]) => ({ namespace, projectName: value.projectName || '' }))
+      const raw = await bindingState.readRegistryForStatus()
+      if (raw) {
+        allNamespaces = Object.keys(raw.bindings || {})
+        bound = Object.entries(raw.bindings || {})
+          .filter(([, value]) => String(value.credentialRef || '').startsWith(credentialPrefix))
+          .map(([namespace, value]) => ({ namespace, projectName: value.projectName || '' }))
+      }
     } catch { /* Missing registry simply means not configured. */ }
     let configured = false
     if (credentials() && bound.length) {
-      const raw = await fs.readFile(config.registryPath, 'utf8').then(JSON.parse).catch(() => null)
+      const raw = await bindingState.readRegistryForStatus()
       for (const [namespace] of Object.entries(raw?.bindings || {})) {
         const stored = raw.bindings[namespace]
         if (!String(stored.credentialRef || '').startsWith(credentialPrefix)) continue
@@ -189,24 +103,6 @@ export function createConnectionService(ctx, {
     }
     return { baseUrl: config.baseUrl, configured, bound, allNamespaces }
   }
-
-  function recordEvidence(projectId, query, requestedView, results) {
-    for (const item of results) {
-      if (!item.id) continue
-      searchEvidence.set(`${projectId}:${item.id}`, {
-        projectId, id: item.id, query, requestedView,
-        projection: item.projection, rawMissing: item.rawMissing,
-        truncated: item.truncated === true,
-        memory: item.memory,
-      })
-    }
-    while (searchEvidence.size > 1000) {
-      const first = searchEvidence.keys().next().value
-      searchEvidence.delete(first)
-    }
-  }
-
-  let larkToken = { value: '', expiresAt: 0 }
 
   return {
     protocolVersion: MANAGED_PROTOCOL_VERSION,
@@ -252,7 +148,7 @@ export function createConnectionService(ctx, {
         baseUrl: config.baseUrl, apiKey: key, namespace: channel.namespace,
         query: normalizedQuery, topK, view, workFilter, timeoutMs: 25000,
       })
-      recordEvidence(projectId, value.query, value.requestedView, value.results)
+      evidenceStore.record(projectId, value)
       return {
         query: value.query, requestedView: value.requestedView,
         count: value.count, results: value.results, truncated: value.truncated,
@@ -266,23 +162,7 @@ export function createConnectionService(ctx, {
         const channels = Object.values(bindings.channels || {}).filter(item => item?.projectId === projectId)
         if (channels.length === 1 && typeof channels[0].namespace === 'string') namespace = channels[0].namespace
       } catch { /* No shared namespace means only this service's evidence is usable. */ }
-      const shared = globalThis[Symbol.for('@memorax-hackathon/feishu-bridge/search-evidence-v1')]
-      const sharedEvidence = shared instanceof Map ? shared : null
-      const verified = []
-      for (const id of ids) {
-        if (typeof id !== 'string' || !id) continue
-        const entry = searchEvidence.get(`${projectId}:${id}`)
-          ?? (namespace && sharedEvidence ? sharedEvidence.get(`${namespace}:${id}`) : undefined)
-        if (!entry) continue
-        const usable = entry.projection !== 'unknown' && entry.rawMissing !== true
-        verified.push({
-          id: entry.id, query: entry.query, requestedView: entry.requestedView,
-          projection: entry.projection, rawMissing: entry.rawMissing,
-          truncated: entry.truncated, verified: usable,
-          ...(usable ? { memory: entry.memory } : {}),
-        })
-      }
-      return verified
+      return evidenceStore.verify(projectId, namespace, ids)
     },
     async addMemory(projectId, { content, kind = 'note' } = {}) {
       const { channel, key } = await projectChannel(projectId)
@@ -293,27 +173,7 @@ export function createConnectionService(ctx, {
       return { status: value.status, taskId: value.task_id, kind: value.kind }
     },
     async acknowledgeReceipt({ botId, messageId, emoji = 'OK' } = {}) {
-      if (!botId || !messageId) return false
-      try {
-        const bot = connector()?.get(botId)
-        if (!bot) return false
-        if (larkToken.expiresAt <= Date.now()) {
-          const secret = await botSecret(botId)
-          if (!secret) return false
-          const grant = await jsonRequest('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal', {
-            method: 'POST', body: { app_id: bot.appId, app_secret: secret },
-          })
-          if (!grant.tenant_access_token) return false
-          larkToken = { value: grant.tenant_access_token, expiresAt: Date.now() + Math.max(60, (grant.expire || 7200) - 120) * 1000 }
-        }
-        const response = await fetch(`https://open.feishu.cn/open-apis/im/v1/messages/${encodeURIComponent(messageId)}/reactions`, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${larkToken.value}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ reaction_type: { emoji_type: emoji } }),
-          signal: AbortSignal.timeout(8000),
-        })
-        return response.ok
-      } catch { return false }
+      return feishu.acknowledge({ botId, messageId, emoji })
     },
     async status() {
       if (!connector()) return { messagingAvailable: false, bots: [], groups: [], memorax: await memoraxStatus() }
@@ -328,7 +188,7 @@ export function createConnectionService(ctx, {
         })
         if (!isManagedBot(bot)) continue
         try {
-          for (const chat of await feishuChats(bot)) {
+          for (const chat of await feishu.chats(bot)) {
             if (!groups.some(item => item.id === chat.id)) groups.push(chat)
           }
         } catch { /* An unreadable platform application is reported as no groups, never as success. */ }
@@ -415,7 +275,7 @@ export function createConnectionService(ctx, {
 
         let step = 'credential'
         try {
-          await writeJsonAtomic(pendingFile, {
+          await bindingState.writePending({
             namespace, projectId, chatId, botIds: bots.map(bot => bot.id), step, startedAt: new Date().toISOString(),
           })
           if (key) await credentials().set(credentialRef, key)
@@ -439,7 +299,7 @@ export function createConnectionService(ctx, {
               },
             },
           }
-          await writeJsonAtomic(config.registryPath, updatedRegistry)
+          await bindingState.writeRegistry(updatedRegistry)
           step = 'connector'
           for (const bot of bots) {
             const chats = [...new Set([...(bot.access?.chats || []), chatId])]
@@ -458,15 +318,15 @@ export function createConnectionService(ctx, {
               },
             },
           }
-          await writeJsonAtomic(bindingFile, updatedLocal)
-          await fs.rm(pendingFile, { force: true })
+          await bindingState.writeLocal(updatedLocal)
+          await bindingState.clearPending()
           return {
             ok: true, namespace, chatName: chatName || chatId,
             bots: bots.map(bot => bot.label), configured: true, projectId,
           }
         } catch (failure) {
           try {
-            await writeJsonAtomic(pendingFile, {
+            await bindingState.writePending({
               namespace, projectId, chatId, botIds: bots.map(bot => bot.id), step,
               startedAt: new Date().toISOString(), needsReview: true,
             })

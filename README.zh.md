@@ -15,7 +15,7 @@ DSH 通过 [`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepsee
 - 只有飞书 / Lark **群聊**（含话题群）可以使用；私聊和 QQ 群聊会被拒绝。
 - `connection-service` 导出的进程内协议标识为 `protocolVersion: 2`；检索支持按受管 namespace 共享内存证据（不写盘），仅同进程有效。
 
-> 本版本 `0.2.1` 新增受管协议 v2、单次受管检索投影和受管写入边界。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
+> 本版本 `0.2.2` 保持 `0.2.1` 的功能与接口，仅拆分内部模块并保持公开导出兼容。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
 
 ## 供其它 DSH 插件复用
 
@@ -24,6 +24,15 @@ MemoraX 联通能力的插件应调用这个宿主机接口，而不是复制飞
 凭据解析或 Memorax HTTP 客户端。接口只处理连接：状态、绑定、按不透明
 `projectId` 搜索/追加以及收到消息的表情回应；它不读取调用方的角色、笔记或
 记忆网络数据。调用方通过配置提供自己的托管 Bot 判定与凭据引用前缀。
+
+### 源码模块
+
+- `src/connection-service.js`：宿主连接用例编排，保留 `createConnectionService` 稳定接口。
+- `src/binding-registry.js` / `src/binding-state.js`：绑定判定与绑定文件状态、原子写入。
+- `src/memorax-client.js`：稳定重导出 facade；HTTP 在 `memorax-transport.js`，Search 投影在 `search-contract.js`，Add 状态机在 `write-contract.js`。
+- `src/evidence-store.js`：同进程检索证据的存储封装。
+- `src/feishu-client.js`：仅负责 Feishu OpenAPI 出站调用与消息回应。
+- `src/index.js`：DSH 工具 schema、运行时校验、渲染与装配。
 
 ## 前置条件
 

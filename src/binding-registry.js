@@ -100,11 +100,9 @@ export async function resolveProjectBinding({ sessionId, config, im, chat }) {
   let source
   const record = im?.sessions?.of?.(sessionId)
   let trigger
-  let recordTriggerKey
   if (record) {
     trigger = im.sessions.trigger?.(sessionId)
     if (!trigger && record.sessionId !== sessionId) trigger = im.sessions.trigger?.(record.sessionId)
-    recordTriggerKey = trigger?.chat?.key
     let chatKey
     if (typeof chat === 'string' && chat.trim() !== '') {
       chatKey = matchBoundChat(record, chat)

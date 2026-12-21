@@ -17,7 +17,7 @@ This DSH bridge binds each Feishu / Lark group served by [`@deepseek-ai/dsh-im-b
   direct chats and QQ groups are rejected.
 - `connection-service` reports `protocolVersion: 2`; same-process bridge instances may share in-memory verified search evidence by opaque namespace (never persisted).
 
-> Version `0.2.1` adds managed protocol v2, one-shot managed search projections, and the managed write boundary. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
+> Version `0.2.2` keeps the `0.2.1` behavior and public exports while splitting internal modules. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
 
 ## Requirements
 
@@ -95,6 +95,13 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
   change that.
 - **Managed domains (MGMN protocol v2)** require `managed: {owner:"mgmn", protocolVersion:2, namespacePrefix, projectId}` in the binding. They only operate from the current Feishu group trigger, verify session bindings, stable project ID, prefix, and protocol; an explicit `chat` must match the current trigger and may not fall back to `defaultNamespace`. Missing or mismatched metadata stops the domain.
 - Binding updates are serialized and local files are written atomically. A partial failure returns “binding incomplete” with pending review state instead of success. An old MGMN-shaped binding migrates only through one controlled `bind` when registry, local stable project, group, and namespace uniquely match; conflicts are never overwritten.
+
+### Source modules
+
+- `src/connection-service.js` orchestrates host connection use cases and keeps the stable `createConnectionService` interface.
+- `src/binding-registry.js` / `src/binding-state.js` own binding decisions and binding-file persistence.
+- `src/memorax-client.js` is the stable re-export facade; HTTP transport, Search projection, Add state machine and evidence storage live in `memorax-transport.js`, `search-contract.js`, `write-contract.js` and `evidence-store.js`.
+- `src/feishu-client.js` owns outbound Feishu OpenAPI calls and reactions; `src/index.js` owns DSH tool schemas, validation, rendering and assembly.
 
 ## Related
 
