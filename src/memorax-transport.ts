@@ -1,6 +1,6 @@
 import { normalizeBaseUrl } from './config.js'
 
-export function errorDetail(value) {
+export function errorDetail(value: any) {
   if (value == null) return ''
   if (typeof value === 'string') return value.slice(0, 500)
   if (typeof value === 'object' && typeof value.message === 'string') return value.message.slice(0, 500)
@@ -11,7 +11,7 @@ export function errorDetail(value) {
   }
 }
 
-export function delay(ms, signal) {
+export function delay(ms: any, signal: any) {
   return new Promise<void>((resolve, reject) => {
     if (signal?.aborted) {
       reject(signal.reason instanceof Error ? signal.reason : new Error('MemoraX 操作已取消'))
@@ -29,7 +29,7 @@ export function delay(ms, signal) {
   })
 }
 
-export function codedError(code, message, status = 502) {
+export function codedError(code: any, message: any, status = 502) {
   return Object.assign(new Error(message), { code, status })
 }
 
@@ -49,7 +49,7 @@ export async function memoryxRequest({ baseUrl, apiKey, path, method = 'GET', bo
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: requestSignal,
     })
-  } catch (error) {
+  } catch (error: any) {
     if (timeoutSignal.aborted) throw codedError('UNAVAILABLE', `MemoraX 请求超时（${timeoutMsSafe}ms）。`, 503)
     throw codedError('UNAVAILABLE', `MemoraX 请求失败：${errorDetail(error)}`, 503)
   }

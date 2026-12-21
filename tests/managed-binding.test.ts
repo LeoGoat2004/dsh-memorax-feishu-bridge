@@ -7,15 +7,15 @@ import { createConnectionService } from '../src/connection-service.js'
 import { searchProjectMemory } from '../src/memorax-client.js'
 import { teamNamespaceForChat } from '../src/feishu-session.js'
 
-function fixture(t, { failConnector = false } = {}) {
+function fixture(t: any, { failConnector = false } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'feishu-bridge-managed-binding-'))
   const registryPath = path.join(temp, 'bindings.json')
   const stateDir = path.join(temp, 'state')
   const secrets = new Map()
   const credentials = {
-    set: async (ref, value) => secrets.set(ref, value),
-    resolve: async ref => ({ value: secrets.get(ref) }),
-    describe: async ref => ({ configured: secrets.has(ref) }),
+    set: async (ref: any, value: any) => secrets.set(ref, value),
+    resolve: async (ref: any) => ({ value: secrets.get(ref) }),
+    describe: async (ref: any) => ({ configured: secrets.has(ref) }),
     readRecord: async () => undefined,
   }
   const bots = [
@@ -26,26 +26,26 @@ function fixture(t, { failConnector = false } = {}) {
   let shouldFail = failConnector
   const connector = {
     list: () => bots,
-    get: id => bots.find(bot => bot.id === id),
+    get: (id: any) => bots.find(bot => bot.id === id),
     state: () => ({ kind: 'running' }),
-    update: async (id, patch) => {
+    update: async (id: any, patch: any) => {
       if (shouldFail) { const failure: any = new Error('synthetic connector write failure'); failure.code = 'SYNTHETIC'; throw failure }
-      Object.assign(bots.find(bot => bot.id === id), patch)
+      Object.assign(bots.find(bot => bot.id === id)!, patch)
     },
   }
-  const ctx = { get: name => ({ credentials, imConnector: connector }[name]) }
+  const ctx: any = { get: (name: any) => ({ credentials, imConnector: connector } as Record<string, any>)[name] }
   const service = createConnectionService(ctx, {
     stateDir, config: { registryPath }, credentialPrefix: 'MEMORAX_MGMN_', managed: true,
-    isManagedBot: bot => bot.platform === 'lark' && bot.id !== 'bot-unmanaged',
+    isManagedBot: (bot: any) => bot.platform === 'lark' && bot.id !== 'bot-unmanaged',
   })
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
   return {
     temp, registryPath, stateDir, secrets, bots, connector, credentials, service,
-    setFail(value) { shouldFail = value },
+    setFail(value: any) { shouldFail = value },
   }
 }
 
-test('managed bind stores stable project ID, display name and shared protocol metadata', async t => {
+test('managed bind stores stable project ID, display name and shared protocol metadata', async (t: any) => {
   const f = fixture(t)
   const key = 'synthetic-key-for-binding-test'
   const bound = await f.service.bind({
@@ -68,6 +68,7 @@ test('managed bind stores stable project ID, display name and shared protocol me
   assert.deepEqual(f.bots[1].access.chats, ['oc_existing'], 'unapproved managed bot is untouched')
   assert.deepEqual(f.bots[2].access.chats, [], 'unmanaged bot is untouched')
   const channel = await f.service.forProject('p-aaaaaaaaaaaa')
+  assert.ok(channel)
   assert.equal(channel.managed, true)
   assert.equal(channel.namespace, bound.namespace)
   assert.equal(fs.existsSync(path.join(f.stateDir, 'binding-pending.json')), false)
@@ -88,7 +89,7 @@ test('managed bind stores stable project ID, display name and shared protocol me
   assert.deepEqual(f.bots[1].access.chats, ['oc_existing'])
 })
 
-test('serialised binds cannot overwrite the same chat and a half bind is reported then recoverable', async t => {
+test('serialised binds cannot overwrite the same chat and a half bind is reported then recoverable', async (t: any) => {
   const f = fixture(t)
   const results = await Promise.allSettled([
     f.service.bind({ apiKey: 'synthetic-key-one-for-race-0001', projectId: 'p-111111111111', projectName: 'One', chatId: 'oc_race', chatName: 'Race', botIds: ['bot-a'] }),
@@ -96,7 +97,7 @@ test('serialised binds cannot overwrite the same chat and a half bind is reporte
   ])
   assert.equal(results.filter(item => item.status === 'fulfilled').length, 1)
   assert.equal(results.filter(item => item.status === 'rejected').length, 1)
-  assert.match(results.find(item => item.status === 'rejected').reason.message, /已绑定到另一个/)
+  assert.match((results.find(item => item.status === 'rejected') as any).reason.message, /已绑定到另一个/)
   const registry = JSON.parse(fs.readFileSync(f.registryPath, 'utf8'))
   assert.equal(Object.keys(registry.bindings).length, 1)
     assert.ok(['p-111111111111', 'p-222222222222'].includes((Object.values(registry.bindings)[0] as any).projectId))
@@ -121,7 +122,7 @@ test('serialised binds cannot overwrite the same chat and a half bind is reporte
   assert.equal(fs.existsSync(path.join(g.stateDir, 'binding-pending.json')), false)
 })
 
-test('an old managed-looking binding without protocol metadata fails closed', async t => {
+test('an old managed-looking binding without protocol metadata fails closed', async (t: any) => {
   const f = fixture(t)
   fs.writeFileSync(f.registryPath, JSON.stringify({
     version: 1,
@@ -143,7 +144,7 @@ test('an old managed-looking binding without protocol metadata fails closed', as
   await assert.rejects(() => f.service.searchMemories('p-aaaaaaaaaaaa', 'query'), /绑定登记与服务协议不一致/)
 })
 
-test('an old MGMN binding migrates only with one matching stable local channel and namespace', async t => {
+test('an old MGMN binding migrates only with one matching stable local channel and namespace', async (t: any) => {
   const f = fixture(t)
   const chatId = 'oc_legacy_migrate'
   const namespace = teamNamespaceForChat(chatId)
@@ -190,7 +191,7 @@ test('an old MGMN binding migrates only with one matching stable local channel a
   assert.equal(JSON.parse(fs.readFileSync(g.registryPath, 'utf8')).bindings[otherNs].projectId, 'Old', 'ambiguous legacy binding is not rewritten')
 })
 
-test('connection search records scoped evidence and rejects unmapped work filters without widening', async t => {
+test('connection search records scoped evidence and rejects unmapped work filters without widening', async (t: any) => {
   const f = fixture(t)
   const key = 'synthetic-key-search-evidence'
   const bound = await f.service.bind({
@@ -198,8 +199,8 @@ test('connection search records scoped evidence and rejects unmapped work filter
     chatId: 'oc_search', chatName: 'Search Evidence', botIds: ['bot-a'],
   })
   const originalFetch = globalThis.fetch
-  const calls = []
-  globalThis.fetch = async (url, options = {}) => {
+  const calls: any[] = []
+  globalThis.fetch = async (url: any, options = {}) => {
       const body = options.body ? JSON.parse(options.body as string) : undefined
     calls.push({ url, body })
     return new Response(JSON.stringify({
@@ -225,10 +226,10 @@ test('connection search records scoped evidence and rejects unmapped work filter
   assert.equal(JSON.stringify(result).includes(bound.namespace), false)
   assert.match(result.results[0].evidenceRef, /^ev-/)
   const evidence = await f.service.verifySearchEvidence('p-aaaaaaaaaaaa', ['M1', 'missing'], { scopeKey: 'session-a' })
-  assert.equal(evidence.find(item => item.id === 'M1').verified, true)
-  assert.equal(evidence.find(item => item.id === 'M1').memory, 'synthetic basis content')
-  assert.equal(evidence.find(item => item.id === 'missing').verified, false)
-  assert.equal(evidence.find(item => item.id === 'missing').status, 'not_found')
+  assert.equal(evidence.find(item => item.id === 'M1')!.verified, true)
+  assert.equal(evidence.find(item => item.id === 'M1')!.memory, 'synthetic basis content')
+  assert.equal(evidence.find(item => item.id === 'missing')!.verified, false)
+  assert.equal(evidence.find(item => item.id === 'missing')!.status, 'not_found')
   assert.equal(calls.length, 2, 'verification re-reads raw content in the same domain')
 
   await assert.rejects(() => f.service.searchMemories('p-aaaaaaaaaaaa', 'q', 4, { workRef: 'wk-1' }), /没有可用的工作写入会话映射/)
@@ -236,14 +237,14 @@ test('connection search records scoped evidence and rejects unmapped work filter
   assert.equal(calls.length, 2)
 })
 
-test('same-process standalone bridge search evidence is usable only for the matching project namespace', async t => {
+test('same-process standalone bridge search evidence is usable only for the matching project namespace', async (t: any) => {
   const f = fixture(t)
   const bound = await f.service.bind({
     apiKey: 'synthetic-key-shared-evidence', projectId: 'p-aaaaaaaaaaaa', projectName: 'Shared Evidence',
     chatId: 'oc_shared', chatName: 'Shared Evidence', botIds: ['bot-a'],
   })
   const originalFetch = globalThis.fetch
-  globalThis.fetch = async (_url, options = {}) => {
+  globalThis.fetch = async (_url: any, options = {}) => {
       const body = options.body ? JSON.parse(options.body as string) : {}
     return new Response(JSON.stringify({
       success: true,

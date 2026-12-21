@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { searchProjectMemory } from '../src/memorax-client.js'
 
-function mockFetch(t, responder) {
+function mockFetch(t: any, responder: any) {
   const original = globalThis.fetch
-  const calls = []
-  globalThis.fetch = async (url, options = {}) => {
+  const calls: any[] = []
+  globalThis.fetch = async (url: any, options = {}) => {
     const body = options.body ? JSON.parse(options.body as string) : undefined
     calls.push({ url, method: options.method, body, headers: options.headers })
     return responder({ url, options, body })
@@ -14,11 +14,11 @@ function mockFetch(t, responder) {
   return calls
 }
 
-function jsonResponse(payload, status = 200) {
+function jsonResponse(payload: any, status = 200) {
   return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
 }
 
-function completed(items, extra = {}) {
+function completed(items: any, extra = {}) {
   return jsonResponse({ success: true, data: { status: 'completed', data: items, ...extra } })
 }
 
@@ -27,7 +27,7 @@ const base = {
   namespace: 'synthetic-domain', query: '  synthetic question  ', topK: 4,
 }
 
-test('each local view emits exactly one compatible fast Search request', async t => {
+test('each local view emits exactly one compatible fast Search request', async (t: any) => {
   const calls = mockFetch(t, () => completed([]))
   for (const view of ['summary', 'facts', 'prefer_raw', 'raw']) {
     const value = await searchProjectMemory({ ...base, view })
@@ -62,7 +62,7 @@ test('each local view emits exactly one compatible fast Search request', async t
   assert.equal(calls.length, 4)
 })
 
-test('projection is labelled from response evidence and never assumed raw', async t => {
+test('projection is labelled from response evidence and never assumed raw', async (t: any) => {
   let payload = completed([{ id: 'm1', memory: 'summary text', metadata: { source: 'synthetic', kind: 'note' } }])
   mockFetch(t, () => payload)
   let value = await searchProjectMemory({ ...base, view: 'summary' })
@@ -99,7 +99,7 @@ test('projection is labelled from response evidence and never assumed raw', asyn
   assert.equal(value.results[0].rawMissing, null)
 })
 
-test('missing structures are errors, empty arrays are valid, and truncation is explicit', async t => {
+test('missing structures are errors, empty arrays are valid, and truncation is explicit', async (t: any) => {
   let payload = completed([])
   mockFetch(t, () => payload)
   assert.equal((await searchProjectMemory(base)).count, 0)
@@ -128,7 +128,7 @@ test('missing structures are errors, empty arrays are valid, and truncation is e
   assert.equal(value.truncated, true)
 })
 
-test('trusted work filters are encoded narrowly and a timeout is not an empty result', async t => {
+test('trusted work filters are encoded narrowly and a timeout is not an empty result', async (t: any) => {
   const calls = mockFetch(t, () => completed([]))
   await searchProjectMemory({
     ...base,
@@ -144,7 +144,7 @@ test('trusted work filters are encoded narrowly and a timeout is not an empty re
   await assert.rejects(() => searchProjectMemory({ ...base, workFilter: { sessionId: 's', createdAtGte: 'not-a-date' } }), /起始时间/)
   assert.equal(calls.length, 1)
 
-  globalThis.fetch = async (_url, options) => await new Promise((_resolve, reject) => {
+  globalThis.fetch = async (_url: any, options: any) => await new Promise((_resolve, reject) => {
     options.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
   })
   await assert.rejects(() => searchProjectMemory({ ...base, timeoutMs: 20 }), /请求超时/)

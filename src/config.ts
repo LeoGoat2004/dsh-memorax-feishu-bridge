@@ -5,12 +5,12 @@ export const DEFAULT_BASE_URL = 'https://platform.memoraxai.com'
 export const DEFAULT_NAMESPACE_PREFIX = 't4-feishugroup-'
 export const DEFAULT_REGISTRY_PATH = join(homedir(), '.dsh', 'feishu-memorax-bindings.json')
 
-function expandHome(value) {
+function expandHome(value: any) {
   if (typeof value !== 'string' || value.trim() === '') return undefined
   return value.trim().replace(/^~(?=$|[\\/])/, homedir())
 }
 
-export function normalizeBaseUrl(value) {
+export function normalizeBaseUrl(value: any) {
   const base = String(value || DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
   return base.endsWith('/v1') ? base.slice(0, -3) : base
 }

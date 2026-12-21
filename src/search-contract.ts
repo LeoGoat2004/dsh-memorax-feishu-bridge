@@ -5,21 +5,21 @@ export const SEARCH_VIEWS = Object.freeze(['summary', 'facts', 'prefer_raw', 'ra
 export const MAX_RESULT_CHARS = 2000
 export const MAX_ROUND_CHARS = 8000
 
-function chars(value) {
+function chars(value: any) {
   return Array.from(value)
 }
 
-function truncateText(value, limit) {
+function truncateText(value: any, limit: any) {
   const all = chars(value)
   if (all.length <= limit) return { text: value, truncated: false }
   return { text: all.slice(0, limit).join(''), truncated: true }
 }
 
-function validProjection(value) {
+function validProjection(value: any) {
   return value === 'summary' || value === 'fact' || value === 'raw' || value === 'unknown'
 }
 
-function explicitProjection(value) {
+function explicitProjection(value: any) {
   if (value === 'facts') return 'fact'
   return validProjection(value) ? value : null
 }
@@ -30,7 +30,7 @@ function explicitProjection(value) {
  * Raw content is trusted only with an explicit service marker or a raw text
  * field; an unknown shape stays unknown and is never presented as verified raw.
  */
-function classifyProjection(item, data, payload, requestedView) {
+function classifyProjection(item: any, data: any, payload: any, requestedView: any) {
   const marker = explicitProjection(item?.projection)
     ?? explicitProjection(item?.output_mode)
     ?? explicitProjection(data?.projection)
@@ -50,14 +50,14 @@ function classifyProjection(item, data, payload, requestedView) {
   return { projection: 'unknown', contentField: 'memory' }
 }
 
-function rawMissingFlag(item, data) {
+function rawMissingFlag(item: any, data: any) {
   for (const candidate of [item?.raw_text_missing, item?.rawMissing, data?.raw_text_missing, data?.rawMissing]) {
     if (candidate === true || candidate === false) return candidate
   }
   return null
 }
 
-function normalizeWorkFilter(filter) {
+function normalizeWorkFilter(filter: any) {
   if (filter === undefined || filter === null) return undefined
   if (typeof filter !== 'object' || Array.isArray(filter)) throw new Error('工作检索过滤条件格式无效。')
   const sessionId = typeof filter.sessionId === 'string' ? filter.sessionId.trim() : ''
@@ -136,7 +136,7 @@ export async function searchProjectMemory({
   const roundLimit = Number.isInteger(maxRoundChars) && maxRoundChars > 0 ? maxRoundChars : MAX_ROUND_CHARS
   let remaining = roundLimit
   let roundTruncated = false
-  const results = data.data.map((item, index) => {
+  const results = data.data.map((item: any, index: any) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
       throw codedError('UNAVAILABLE', `MemoraX 检索响应第 ${index + 1} 项不是对象，结果未核实。`, 502)
     }
@@ -167,7 +167,7 @@ export async function searchProjectMemory({
     requestedView,
     count: results.length,
     results,
-    truncated: roundTruncated || results.some(item => item.truncated),
+    truncated: roundTruncated || results.some((item: any) => item.truncated),
   }
   rememberSharedEvidence(namespace, value, evidenceContext)
   return value

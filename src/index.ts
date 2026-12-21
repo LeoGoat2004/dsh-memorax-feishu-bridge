@@ -5,15 +5,15 @@ import { KIND_LABELS, SEARCH_VIEWS, rememberProjectMemory, searchProjectMemory }
 export const name = 'memorax-feishu-bridge'
 export const inject = ['tools', 'credentials', 'im']
 
-function textBlock(text) {
+function textBlock(text: any) {
   return [{ type: 'text', text }]
 }
 
-function projectTitle(value) {
+function projectTitle(value: any) {
   return value?.projectName || value?.projectId || '未命名项目'
 }
 
-function sessionIdOf(exec) {
+function sessionIdOf(exec: any) {
   const id = exec?.agent?.id ?? exec?.agent?.session?.id
   if (typeof id !== 'string' || id === '') {
     throw new Error('MemoraX 飞书团队记忆工具需要一个 DSH Agent 会话。')
@@ -28,7 +28,7 @@ const VIEW_LABELS = {
   raw: '请求原文投影',
 }
 
-function itemProjectionLabel(item) {
+function itemProjectionLabel(item: any) {
   if (item.rawMissing === true) return '原文缺失，已回退'
   if (item.projection === 'summary') return '摘要'
   if (item.projection === 'fact') return '细粒度线索'
@@ -41,10 +41,10 @@ const CHAT_PARAM = {
   description: '可选：本条消息头部 <im-chat key="…"> 的 key（也可只传聊天 ID oc_…）。同一轮次混入多个群聊的消息时用它指明要操作哪个飞书群；省略时使用触发本回合的消息所在群聊。',
 }
 
-export function apply(ctx, inputConfig) {
+export function apply(ctx: any, inputConfig: any) {
   const config = normalizeConfig(inputConfig)
 
-  async function apiKey(credentialRef) {
+  async function apiKey(credentialRef: any) {
     const resolved = await ctx.credentials.resolve(credentialRef)
     if (!resolved?.value) {
       throw new Error(`MemoraX 项目 API Key 未配置：请在 DSH 凭据文件 refs 中设置 ${credentialRef}。`)
@@ -52,7 +52,7 @@ export function apply(ctx, inputConfig) {
     return resolved.value
   }
 
-  async function scopeOf(exec, chat) {
+  async function scopeOf(exec: any, chat: any) {
     return resolveProjectBinding({ sessionId: sessionIdOf(exec), config, im: ctx.im, chat })
   }
 
@@ -111,13 +111,13 @@ export function apply(ctx, inputConfig) {
         },
         required: ['namespace', 'query', 'requestedView', 'count', 'results', 'truncated'],
       },
-      render(_args, value) {
+      render(_args: any, value: any) {
         const project = projectTitle(value)
         if (!value || value.count === 0) {
-          return textBlock(`MemoraX 团队记忆（项目：${project}）：本次未检索到与「${value?.query ?? ''}」相关的记录（${VIEW_LABELS[value?.requestedView] || '检索摘要'}）。这只说明本次检索没有命中，不表示团队从未有过相关记录，不要编造历史。`)
+        return textBlock(`MemoraX 团队记忆（项目：${project}）：本次未检索到与「${value?.query ?? ''}」相关的记录（${VIEW_LABELS[value?.requestedView as keyof typeof VIEW_LABELS] || '检索摘要'}）。这只说明本次检索没有命中，不表示团队从未有过相关记录，不要编造历史。`)
         }
-        const lines = [`MemoraX 团队记忆（项目：${project}）本次返回 ${value.count} 条（${VIEW_LABELS[value.requestedView] || '检索摘要'}）：`]
-        value.results.forEach((item, index) => {
+        const lines = [`MemoraX 团队记忆（项目：${project}）本次返回 ${value.count} 条（${VIEW_LABELS[value.requestedView as keyof typeof VIEW_LABELS] || '检索摘要'}）：`]
+        value.results.forEach((item: any, index: any) => {
           lines.push('')
           lines.push(`[${index + 1}] ${item.memory}`)
           lines.push(`内容粒度：${itemProjectionLabel(item)}${item.truncated ? '；内容已截断，不能当作完整原文' : ''}`)
@@ -133,7 +133,7 @@ export function apply(ctx, inputConfig) {
         return textBlock(lines.join('\n'))
       },
     },
-    async execute(args, exec) {
+    async execute(args: any, exec: any) {
       const query = typeof args?.query === 'string' ? args.query.trim() : ''
       if (query === '' || query.length > 1024) throw new Error('query 去除首尾空白后需为 1–1024 个字符。')
       const topK = args?.top_k === undefined ? config.topK : args.top_k
@@ -204,15 +204,15 @@ export function apply(ctx, inputConfig) {
         },
         required: ['status', 'namespace', 'kind', 'task_id'],
       },
-      render(_args, value) {
+      render(_args: any, value: any) {
         const project = projectTitle(value)
         if (value?.status === 'saved') {
-          return textBlock(`已保存到 MemoraX 团队记忆（项目：${project}，类型：${KIND_LABELS[value.kind] ?? value.kind}）。task_id：${value.task_id}。可以告诉群友已经记下。`)
+          return textBlock(`已保存到 MemoraX 团队记忆（项目：${project}，类型：${KIND_LABELS[value.kind as keyof typeof KIND_LABELS] ?? value.kind}）。task_id：${value.task_id}。可以告诉群友已经记下。`)
         }
-        return textBlock(`已提交 MemoraX 团队记忆（项目：${project}，类型：${KIND_LABELS[value?.kind] ?? value?.kind}），但异步处理尚未完成，task_id：${value?.task_id}，最后状态：${value?.last_status ?? 'unknown'}。不要声称已经保存成功，可以稍后用 memorax_feishu_search 确认。`)
+        return textBlock(`已提交 MemoraX 团队记忆（项目：${project}，类型：${KIND_LABELS[value?.kind as keyof typeof KIND_LABELS] ?? value?.kind}），但异步处理尚未完成，task_id：${value?.task_id}，最后状态：${value?.last_status ?? 'unknown'}。不要声称已经保存成功，可以稍后用 memorax_feishu_search 确认。`)
       },
     },
-    async execute(args, exec) {
+    async execute(args: any, exec: any) {
       const kind = args?.kind
       if (!Object.hasOwn(KIND_LABELS, kind)) throw new Error('kind 必须是 decision、todo、pitfall 或 note。')
       if (typeof args?.content !== 'string') throw new Error('content 必须是字符串。')
@@ -250,11 +250,11 @@ export function apply(ctx, inputConfig) {
         },
         required: ['namespace', 'projectId', 'projectName'],
       },
-      render(_args, value) {
+      render(_args: any, value: any) {
         return textBlock(`当前飞书群绑定的 MemoraX 项目：${value.projectName || '未命名项目'}（项目 ID：${value.projectId}）。`)
       },
     },
-    async execute(_args, exec) {
+    async execute(_args: any, exec: any) {
       const scope = await scopeOf(exec, _args?.chat)
       return { namespace: scope.namespace, projectId: scope.projectId, projectName: scope.projectName }
     },

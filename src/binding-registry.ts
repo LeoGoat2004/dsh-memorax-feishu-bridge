@@ -8,12 +8,12 @@ import { isFeishuGroupChat, teamNamespaceForChat } from './feishu-session.js'
  * Only the reference (name) of an API key is stored here; the key itself is in
  * the DSH credential store.
  */
-export async function readBindingRegistry(registryPath) {
+export async function readBindingRegistry(registryPath: any) {
   let text
   let registry
   try {
     text = await readFile(registryPath, 'utf8')
-  } catch (error) {
+  } catch (error: any) {
     if (error?.code !== 'ENOENT') throw new Error(`记忆项目绑定注册表无法读取：${registryPath}。`)
     throw new Error(`找不到或无法读取记忆项目绑定注册表：${registryPath}。请按插件 README 的绑定步骤创建它。`)
   }
@@ -37,7 +37,7 @@ export async function readBindingRegistry(registryPath) {
 export const MANAGED_PROTOCOL_VERSION = 2
 export const MANAGED_CREDENTIAL_PREFIX = 'MEMORAX_MGMN_'
 
-export function bindingLooksManaged(binding) {
+export function bindingLooksManaged(binding: any) {
   return Boolean(binding?.managed)
     || String(binding?.credentialRef || '').startsWith(MANAGED_CREDENTIAL_PREFIX)
 }
@@ -47,7 +47,7 @@ export function bindingLooksManaged(binding) {
  * naming or claimed project. Both the MGMN service and standalone bridge plugin
  * verify owner, protocol version, prefix and stable project ID against it.
  */
-export function managedBindingIssue(binding, config) {
+export function managedBindingIssue(binding: any, config: any) {
   if (!bindingLooksManaged(binding)) return null
   const managed = binding?.managed
   if (!managed || typeof managed !== 'object' || Array.isArray(managed)
@@ -62,23 +62,23 @@ export function managedBindingIssue(binding, config) {
   return null
 }
 
-function boundChatKeys(record) {
+function boundChatKeys(record: any) {
   if (!Array.isArray(record?.bindings)) return []
   return record.bindings
-    .map((binding) => binding?.chat)
-    .filter((chat) => typeof chat === 'string' && chat !== '')
+    .map((binding: any) => binding?.chat)
+    .filter((chat: any) => typeof chat === 'string' && chat !== '')
 }
 
 /**
  * Accept either the full IM chat key (bot|chatId) or the bare platform chat id,
  * but only one this IM session is actually bound to.
  */
-export function matchBoundChat(record, value) {
+export function matchBoundChat(record: any, value: any) {
   const raw = typeof value === 'string' ? value.trim() : ''
   if (raw === '') return undefined
   const keys = boundChatKeys(record)
   if (keys.includes(raw)) return raw
-  return keys.find((key) => key.slice(key.lastIndexOf('|') + 1) === raw)
+  return keys.find((key: any) => key.slice(key.lastIndexOf('|') + 1) === raw)
 }
 
 /**

@@ -19,7 +19,7 @@ import { createFeishuClient } from './feishu-client.js'
  * Callers provide an opaque projectId; this module knows nothing about roles,
  * notes, graphs or workflows.
  */
-export function createConnectionService(ctx, {
+export function createConnectionService(ctx: any, {
   stateDir,
   config: overrides = {},
   isManagedBot = () => false,
@@ -31,20 +31,20 @@ export function createConnectionService(ctx, {
   const config = normalizeConfig({ registryPath: path.join(homedir(), '.dsh', 'feishu-memorax-bindings.json'), ...overrides })
   const credentials = () => ctx.get('credentials')
   const connector = () => ctx.get('imConnector')
-  const error = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
+  const error = (code: any, message: any, status = 400) => Object.assign(new Error(message), { code, status })
   const evidenceStore = new SearchEvidenceStore()
   const bindingState = createBindingState({ stateDir, registryPath: config.registryPath, error })
   const feishu = createFeishuClient({ ctx, error })
   const { readLocalBindings, readBindingsForWrite, readRegistryForWrite } = bindingState
   let bindChain = Promise.resolve()
 
-  function withBindLock(operation) {
+  function withBindLock(operation: any) {
     const next = bindChain.then(operation, operation)
     bindChain = next.catch(() => {})
     return next
   }
 
-  async function projectChannel(projectId) {
+  async function projectChannel(projectId: any) {
     if (typeof projectId !== 'string' || !projectId) throw error('INVALID', '必须明确指定项目', 400)
     const bindings: any = await readLocalBindings()
     const channels: any[] = Object.values(bindings.channels || {}).filter((item: any) => item?.projectId === projectId)
@@ -52,7 +52,7 @@ export function createConnectionService(ctx, {
     if (channels.length > 1) throw error('SCOPE_CHANGED', '一个项目存在多个群绑定，首发隔离要求唯一群，请由管理员处理', 409)
     const channel: any = channels[0]
     let registry: any
-    try { registry = await readBindingRegistry(config.registryPath) } catch (failure) {
+    try { registry = await readBindingRegistry(config.registryPath) } catch (failure: any) {
       throw error('INVALID', failure?.message || '绑定注册表不可用', 400)
     }
     const binding = registry.bindings?.[channel.namespace]
@@ -81,8 +81,8 @@ export function createConnectionService(ctx, {
   }
 
   async function memoraxStatus() {
-    let bound = []
-    let allNamespaces = []
+    let bound: any[] = []
+    let allNamespaces: any[] = []
     try {
       const raw: any = await bindingState.readRegistryForStatus()
       if (raw) {
@@ -108,7 +108,7 @@ export function createConnectionService(ctx, {
     protocolVersion: MANAGED_PROTOCOL_VERSION,
     evidenceProtocolVersion: SEARCH_EVIDENCE_VERSION,
     readLocalBindings,
-    async forProject(projectId) {
+    async forProject(projectId: any) {
       const bindings: any = await readLocalBindings()
       const channels: any[] = Object.values(bindings.channels || {}).filter((item: any) => item?.projectId === projectId)
       if (channels.length > 1) throw error('SCOPE_CHANGED', '一个项目存在多个群绑定，请由管理员处理', 409)
@@ -118,7 +118,7 @@ export function createConnectionService(ctx, {
         platform: channel.platform, managed: channel.managed === true,
       } : null
     },
-    async searchMemories(projectId, query, topK = 10, options: any = {}) {
+    async searchMemories(projectId: any, query: any, topK = 10, options: any = {}) {
       const { channel, key } = await projectChannel(projectId)
       const normalizedQuery = typeof query === 'string' ? query.trim() : ''
       if (!normalizedQuery) throw error('INVALID', 'query 不能为空', 400)
@@ -136,7 +136,7 @@ export function createConnectionService(ctx, {
           throw error('INVALID', '当前宿主没有可用的工作写入会话映射，不能定向核对；请改用普通检索。', 400)
         }
         let mapped
-        try { mapped = await resolveWorkFilter(projectId, workRef) } catch (failure) {
+        try { mapped = await resolveWorkFilter(projectId, workRef) } catch (failure: any) {
           throw error(failure?.code || 'UNAVAILABLE', failure?.message || '工作引用核对失败', failure?.status || 502)
         }
         if (!mapped || typeof mapped.sessionId !== 'string' || !mapped.sessionId.trim()) {
@@ -157,13 +157,13 @@ export function createConnectionService(ctx, {
         count: value.count, results: value.results, truncated: value.truncated,
       }
     },
-    async verifySearchEvidence(projectId, ids = [], options: any = {}) {
+    async verifySearchEvidence(projectId: any, ids: any[] = [], options: any = {}): Promise<any[]> {
       if (!Array.isArray(ids) || ids.length > 10) return []
       let project
       try { project = await projectChannel(projectId) } catch { return [] }
       const namespace = project.channel.namespace
       const scopeKey = typeof options?.scopeKey === 'string' ? options.scopeKey.trim() : ''
-      const verified = []
+      const verified: any[] = []
       for (const locator of ids) {
         if (typeof locator !== 'string' || !locator) continue
         const lookup = evidenceStore.lookup(projectId, namespace, locator, { scopeKey })
@@ -192,7 +192,7 @@ export function createConnectionService(ctx, {
               ttlMs: evidenceStore.ttlMs, maxPerProject: evidenceStore.maxPerProject,
             },
           })
-          const item = fresh.results.find(candidate => candidate.id === previous.memoryId)
+          const item = fresh.results.find((candidate: any) => candidate.id === previous.memoryId)
           if (!item) {
             verified.push({ id: previous.memoryId, verified: false, status: 'not_found', reason: '同域回查未找到该记忆，不能确认原缓存' })
             continue
@@ -232,7 +232,7 @@ export function createConnectionService(ctx, {
       }
       return verified
     },
-    async addMemory(projectId, { content, kind = 'note' }: any = {}) {
+    async addMemory(projectId: any, { content, kind = 'note' }: any = {}) {
       const { channel, key } = await projectChannel(projectId)
       const value = await rememberProjectMemory({
         baseUrl: config.baseUrl, apiKey: key, namespace: channel.namespace, kind, content,
@@ -243,10 +243,10 @@ export function createConnectionService(ctx, {
     async acknowledgeReceipt({ botId, messageId, emoji = 'OK' }: any = {}) {
       return feishu.acknowledge({ botId, messageId, emoji })
     },
-    async status() {
+    async status(): Promise<any> {
       if (!connector()) return { messagingAvailable: false, bots: [], groups: [], memorax: await memoraxStatus() }
       const bots = []
-      const groups = []
+      const groups: any[] = []
       for (const bot of connector().list()) {
         let state = 'unknown'
         try { state = connector().state(bot.id)?.kind || 'unknown' } catch { /* Keep status unknown. */ }
@@ -269,7 +269,7 @@ export function createConnectionService(ctx, {
       const local = await readLocalBindings()
       return {
         messagingAvailable: true, bots, groups, memorax,
-        channels: Object.values(local.channels || {}).map(({ projectId, projectName, chatName, platform, managed: isManaged }) => ({
+        channels: (Object.values(local.channels || {}) as any[]).map(({ projectId, projectName, chatName, platform, managed: isManaged }) => ({
           projectId, projectName, chatName, platform, managed: isManaged === true,
         })),
       }
@@ -281,14 +281,14 @@ export function createConnectionService(ctx, {
         if (!connector()) throw error('UNAVAILABLE', 'DSH 消息渠道未启用', 503)
         if (!chatId || typeof chatId !== 'string') throw error('INVALID', '请选择一个飞书群', 400)
         if (!projectId || typeof projectId !== 'string') throw error('INVALID', '必须指定要连接的项目', 400)
-        const available = connector().list().filter(bot => bot?.platform === 'lark' && isManagedBot(bot))
+        const available = connector().list().filter((bot: any) => bot?.platform === 'lark' && isManagedBot(bot))
         let bots
         if (Array.isArray(botIds)) {
           const requested = [...new Set(botIds)]
-          if (!requested.length || requested.some(id => typeof id !== 'string' || !available.some(bot => bot.id === id))) {
+          if (!requested.length || requested.some(id => typeof id !== 'string' || !available.some((bot: any) => bot.id === id))) {
             throw error('INVALID', '绑定成员包含未获本项目批准或不可用的 Bot', 400)
           }
-          bots = available.filter(bot => requested.includes(bot.id))
+          bots = available.filter((bot: any) => requested.includes(bot.id))
         } else {
           bots = available
         }
@@ -344,7 +344,7 @@ export function createConnectionService(ctx, {
         let step = 'credential'
         try {
           await bindingState.writePending({
-            namespace, projectId, chatId, botIds: bots.map(bot => bot.id), step, startedAt: new Date().toISOString(),
+            namespace, projectId, chatId, botIds: bots.map((bot: any) => bot.id), step, startedAt: new Date().toISOString(),
           })
           if (key) await credentials().set(credentialRef, key)
           step = 'registry'
@@ -381,7 +381,7 @@ export function createConnectionService(ctx, {
               ...local.channels,
               [namespace]: {
                 namespace, platform: 'feishu', chatId, chatName: chatName || chatId,
-                projectId, projectName, botIds: bots.map(bot => bot.id),
+                projectId, projectName, botIds: bots.map((bot: any) => bot.id),
                 managed: Boolean(managed), updatedAt: new Date().toISOString(),
               },
             },
@@ -390,12 +390,12 @@ export function createConnectionService(ctx, {
           await bindingState.clearPending()
           return {
             ok: true, namespace, chatName: chatName || chatId,
-            bots: bots.map(bot => bot.label), configured: true, projectId,
+            bots: bots.map((bot: any) => bot.label), configured: true, projectId,
           }
-        } catch (failure) {
+        } catch (failure: any) {
           try {
             await bindingState.writePending({
-              namespace, projectId, chatId, botIds: bots.map(bot => bot.id), step,
+              namespace, projectId, chatId, botIds: bots.map((bot: any) => bot.id), step,
               startedAt: new Date().toISOString(), needsReview: true,
             })
           } catch { /* The original failure remains authoritative. */ }

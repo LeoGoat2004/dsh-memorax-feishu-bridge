@@ -41,10 +41,10 @@ function imWith({ trigger = { chat: chatA }, bound = [chatA], known = [chatA] } 
   }
   return {
     sessions: {
-      of: (id) => (id === 'im-session-1' ? record : undefined),
-      trigger: (id) => (id === 'im-session-1' ? trigger : undefined),
+      of: (id: any) => (id === 'im-session-1' ? record : undefined),
+      trigger: (id: any) => (id === 'im-session-1' ? trigger : undefined),
     },
-    chat: (key) => known.find((chat) => chat.key === key),
+    chat: (key: any) => known.find((chat) => chat.key === key),
   }
 }
 

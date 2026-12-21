@@ -16,8 +16,8 @@ export async function startAddProjectMemory({
   content,
   signal,
   requestTimeoutMs = 60000,
-}) {
-  const label = KIND_LABELS[kind]
+}: any) {
+  const label = KIND_LABELS[kind as keyof typeof KIND_LABELS]
   if (!label) throw new Error('kind 必须是 decision、todo、pitfall 或 note。')
   const text = typeof content === 'string' ? content.trim() : ''
   if (text.length < 4) throw new Error('content 太短，至少需要 4 个字符。')

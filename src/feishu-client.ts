@@ -2,12 +2,12 @@
  * Small Feishu API adapter: only outbound JSON calls, chat discovery and
  * message reactions. It deliberately knows nothing about Memorax bindings.
  */
-export function createFeishuClient({ ctx, error }) {
+export function createFeishuClient({ ctx, error }: any) {
   const credentials = () => ctx.get('credentials')
   const connector = () => ctx.get('imConnector')
   let larkToken = { value: '', expiresAt: 0 }
 
-async function jsonRequest(url, { method = 'GET', token, body }: any = {}) {
+async function jsonRequest(url: any, { method = 'GET', token, body }: any = {}) {
     let response
     try {
       response = await fetch(url, {
@@ -24,12 +24,12 @@ async function jsonRequest(url, { method = 'GET', token, body }: any = {}) {
     return data
   }
 
-  async function botSecret(botId) {
+  async function botSecret(botId: any) {
     const record = await credentials()?.readRecord(`im-connector/${botId}`)
     return record?.kind === 'grant' ? record.payload?.secret : undefined
   }
 
-  async function chats(bot) {
+  async function chats(bot: any) {
     if (bot.platform !== 'lark') return []
     const secret = await botSecret(bot.id)
     if (!secret) return []
@@ -38,7 +38,7 @@ async function jsonRequest(url, { method = 'GET', token, body }: any = {}) {
     })
     if (!token.tenant_access_token) return []
     const data = await jsonRequest('https://open.feishu.cn/open-apis/im/v1/chats?page_size=100', { token: token.tenant_access_token })
-    return (data.data?.items || []).map(item => ({ id: item.chat_id, name: item.name || '未命名群聊', botId: bot.id }))
+    return (data.data?.items || []).map((item: any) => ({ id: item.chat_id, name: item.name || '未命名群聊', botId: bot.id }))
   }
 
 async function acknowledge({ botId, messageId, emoji = 'OK' }: any = {}) {

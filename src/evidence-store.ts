@@ -10,29 +10,30 @@ export const evidenceClock = { now: () => Date.now() }
 const LEDGER = Symbol.for('@memorax-hackathon/feishu-bridge/search-evidence-v2')
 
 function ledger() {
-  if (!(globalThis[LEDGER] && typeof globalThis[LEDGER] === 'object')) {
-    globalThis[LEDGER] = {
+  const holder = globalThis as any
+  if (!(holder[LEDGER] && typeof holder[LEDGER] === 'object')) {
+    holder[LEDGER] = {
       entries: new Map(),
       latest: new Map(),
       byProject: new Map(),
     }
   }
-  return globalThis[LEDGER]
+  return holder[LEDGER]
 }
 
-function memoryKey(projectId, namespace, memoryId) {
+function memoryKey(projectId: any, namespace: any, memoryId: any) {
   return `${projectId || ''}\0${namespace || ''}\0${memoryId}`
 }
 
-function projectKey(projectId) {
+function projectKey(projectId: any) {
   return projectId || '__no_project__'
 }
 
-function contentVersion(memory) {
+function contentVersion(memory: any) {
   return `sha256:${createHash('sha256').update(String(memory)).digest('hex')}`
 }
 
-function prune(now) {
+function prune(now: any) {
   const state = ledger()
   for (const [ref, entry] of state.entries) {
     if (entry.expiresAt <= now) {
@@ -44,7 +45,7 @@ function prune(now) {
   }
 }
 
-function evictProject(projectId, limit) {
+function evictProject(projectId: any, limit: any) {
   const state = ledger()
   const key = projectKey(projectId)
   const refs = state.byProject.get(key)
@@ -63,7 +64,7 @@ function evictProject(projectId, limit) {
 function issue({
   projectId = null, namespace = null, scopeKey = null, query, requestedView, results,
   workFilter = null, ttlMs = EVIDENCE_TTL_MS, maxPerProject = EVIDENCE_MAX_PER_PROJECT,
-}) {
+}: any) {
   const now = evidenceClock.now()
   prune(now)
   const state = ledger()
@@ -98,7 +99,7 @@ function issue({
   return results
 }
 
-export function rememberSharedEvidence(namespace, value, context: any = {}) {
+export function rememberSharedEvidence(namespace: any, value: any, context: any = {}) {
   return issue({
     projectId: context.projectId ?? null,
     namespace,
@@ -112,7 +113,7 @@ export function rememberSharedEvidence(namespace, value, context: any = {}) {
   })
 }
 
-function verdict(entry) {
+function verdict(entry: any) {
   if (!entry.projectId || !entry.namespace || !entry.scopeKey) return 'unknown_source'
   if (entry.projection !== 'raw') return 'not_raw'
   if (entry.rawMissing === true) return 'raw_missing'
@@ -130,7 +131,7 @@ export class SearchEvidenceStore {
     this.maxPerProject = maxPerProject
   }
 
-  record(projectId, value, { scopeKey = null, workFilter = null }: any = {}) {
+  record(projectId: any, value: any, { scopeKey = null, workFilter = null }: any = {}) {
     issue({
       projectId,
       namespace: value.namespace ?? null,
@@ -145,7 +146,7 @@ export class SearchEvidenceStore {
     return value
   }
 
-  lookup(projectId, namespace, locator, { scopeKey = null } = {}) {
+  lookup(projectId: any, namespace: any, locator: any, { scopeKey = null }: any = {}) {
     const now = evidenceClock.now()
     const state = ledger()
     const entry = typeof locator !== 'string' || !locator ? null
@@ -161,7 +162,7 @@ export class SearchEvidenceStore {
     return { status: 'verified', entry }
   }
 
-  verify(projectId, namespace, ids, options = {}) {
+  verify(projectId: any, namespace: any, ids: any, options = {}) {
     const verified = []
     for (const locator of ids) {
       if (typeof locator !== 'string' || !locator) continue
@@ -187,7 +188,7 @@ export class SearchEvidenceStore {
   }
 
   /** Remove one entry after a controlled scope revocation or session reset. */
-  invalidate(projectId, namespace, locator) {
+  invalidate(projectId: any, namespace: any, locator: any) {
     const state = ledger()
     const ref = typeof locator === 'string' && locator.startsWith('ev-')
       ? locator

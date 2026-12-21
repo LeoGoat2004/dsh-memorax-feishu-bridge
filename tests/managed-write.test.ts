@@ -10,7 +10,7 @@ const SCHEMA_KEYS = new Set([
   'type', 'oneOf', 'properties', 'required', 'additionalProperties', 'items',
   'enum', 'const', 'description', 'title', 'default', 'examples',
 ])
-function assertHostSchema(node, where) {
+function assertHostSchema(node: any, where: any) {
   if (node === undefined) return
   assert.equal(typeof node, 'object', `${where} must be an object`)
   assert.ok(!Array.isArray(node), `${where} must not be an array`)
@@ -21,15 +21,15 @@ function assertHostSchema(node, where) {
   if (node.items !== undefined) assertHostSchema(node.items, `${where}.items`)
   if (node.oneOf !== undefined) {
     assert.ok(Array.isArray(node.oneOf) && node.oneOf.length > 0, `${where}.oneOf must be a non-empty array`)
-    node.oneOf.forEach((schema, index) => assertHostSchema(schema, `${where}.oneOf[${index}]`))
+    node.oneOf.forEach((schema: any, index: any) => assertHostSchema(schema, `${where}.oneOf[${index}]`))
   }
 }
 
-function jsonResponse(payload, status = 200) {
+function jsonResponse(payload: any, status = 200) {
   return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
 }
 
-test('managed bot direct write is blocked before Add and view parameters stay narrow', async t => {
+test('managed bot direct write is blocked before Add and view parameters stay narrow', async (t: any) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'feishu-bridge-managed-write-'))
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
   const registryPath = path.join(temp, 'bindings.json')
@@ -51,11 +51,11 @@ test('managed bot direct write is blocked before Add and view parameters stay na
   const record = { key: 'im:dispatcher:im-connector:bot-a', bindings: [{ chat: chat.key, writable: true }] }
   const trigger = { key: 'lark:cli_test|om_synthetic_1', chat, sender: { self: false } }
   const ctx = {
-    tools: { register(definition) { tools.set(definition.name, definition); return () => tools.delete(definition.name) } },
+    tools: { register(definition: any) { tools.set(definition.name, definition); return () => tools.delete(definition.name) } },
     credentials: {
       async resolve() { resolvedCredentials += 1; return { value: 'synthetic-key-not-real' } },
     },
-    im: { sessions: { of: id => id === 's1' ? record : undefined, trigger: () => trigger } },
+    im: { sessions: { of: (id: any) => id === 's1' ? record : undefined, trigger: () => trigger } },
   }
   apply(ctx, { registryPath })
   assert.deepEqual([...tools.keys()].sort(), ['memorax_feishu_project_status', 'memorax_feishu_remember', 'memorax_feishu_search'])
@@ -68,8 +68,8 @@ test('managed bot direct write is blocked before Add and view parameters stay na
   assert.match(tools.get('memorax_feishu_search').description, /没有可信工作写入会话映射/)
 
   const originalFetch = globalThis.fetch
-  const calls = []
-  globalThis.fetch = async (url, options = {}) => {
+  const calls: any[] = []
+  globalThis.fetch = async (url: any, options = {}) => {
     calls.push({ url, body: options.body ? JSON.parse(options.body as string) : undefined })
     return jsonResponse({ success: true, data: { status: 'completed', output_mode: 'raw', data: [{ id: 'm-raw', memory: 'verbatim synthetic text' }] } })
   }
