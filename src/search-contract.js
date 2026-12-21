@@ -91,6 +91,7 @@ export async function searchProjectMemory({
   timeoutMs = 60000,
   maxItemChars = MAX_RESULT_CHARS,
   maxRoundChars = MAX_ROUND_CHARS,
+  evidenceContext = {},
 }) {
   const normalizedQuery = typeof query === 'string' ? query.trim() : ''
   if (normalizedQuery === '' || normalizedQuery.length > 1024) throw new Error('query 去除首尾空白后需为 1–1024 个字符。')
@@ -168,6 +169,6 @@ export async function searchProjectMemory({
     results,
     truncated: roundTruncated || results.some(item => item.truncated),
   }
-  rememberSharedEvidence(namespace, value)
+  rememberSharedEvidence(namespace, value, evidenceContext)
   return value
 }

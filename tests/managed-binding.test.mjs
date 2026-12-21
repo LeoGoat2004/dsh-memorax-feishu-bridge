@@ -203,12 +203,18 @@ test('connection search records scoped evidence and rejects unmapped work filter
     const body = options.body ? JSON.parse(options.body) : undefined
     calls.push({ url, body })
     return new Response(JSON.stringify({
-      success: true, data: { status: 'completed', data: [{ id: 'M1', memory: 'synthetic basis content' }] },
+      success: true,
+      data: {
+        status: 'completed',
+        data: [body?.return_raw_text
+          ? { id: 'M1', memory: 'synthetic basis content', raw_text: 'synthetic basis content' }
+          : { id: 'M1', memory: 'synthetic basis content' }],
+      },
     }), { status: 200, headers: { 'content-type': 'application/json' } })
   }
   t.after(() => { globalThis.fetch = originalFetch })
 
-  const result = await f.service.searchMemories('p-aaaaaaaaaaaa', 'synthetic query', 4, { view: 'facts' })
+  const result = await f.service.searchMemories('p-aaaaaaaaaaaa', 'synthetic query', 4, { view: 'facts', scopeKey: 'session-a' })
   assert.equal(result.requestedView, 'facts')
   assert.equal(result.count, 1)
   assert.equal(calls.length, 1)
@@ -217,15 +223,17 @@ test('connection search records scoped evidence and rejects unmapped work filter
   assert.equal(calls[0].body.mode, 'fast')
   assert.equal(calls[0].body.top_k, 4)
   assert.equal(JSON.stringify(result).includes(bound.namespace), false)
-  const evidence = await f.service.verifySearchEvidence('p-aaaaaaaaaaaa', ['M1', 'missing'])
-  assert.equal(evidence.length, 1)
-  assert.equal(evidence[0].id, 'M1')
-  assert.equal(evidence[0].verified, true)
-  assert.equal(evidence[0].memory, 'synthetic basis content')
+  assert.match(result.results[0].evidenceRef, /^ev-/)
+  const evidence = await f.service.verifySearchEvidence('p-aaaaaaaaaaaa', ['M1', 'missing'], { scopeKey: 'session-a' })
+  assert.equal(evidence.find(item => item.id === 'M1').verified, true)
+  assert.equal(evidence.find(item => item.id === 'M1').memory, 'synthetic basis content')
+  assert.equal(evidence.find(item => item.id === 'missing').verified, false)
+  assert.equal(evidence.find(item => item.id === 'missing').status, 'not_found')
+  assert.equal(calls.length, 2, 'verification re-reads raw content in the same domain')
 
   await assert.rejects(() => f.service.searchMemories('p-aaaaaaaaaaaa', 'q', 4, { workRef: 'wk-1' }), /没有可用的工作写入会话映射/)
   await assert.rejects(() => f.service.searchMemories('p-aaaaaaaaaaaa', 'q', 4, { view: 'guess-raw' }), /不支持的检索视图/)
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 2)
 })
 
 test('same-process standalone bridge search evidence is usable only for the matching project namespace', async t => {
@@ -235,17 +243,30 @@ test('same-process standalone bridge search evidence is usable only for the matc
     chatId: 'oc_shared', chatName: 'Shared Evidence', botIds: ['bot-a'],
   })
   const originalFetch = globalThis.fetch
-  globalThis.fetch = async () => new Response(JSON.stringify({
-    success: true, data: { status: 'completed', data: [{ id: 'SHARED1', memory: 'shared evidence synthetic memory' }] },
+  globalThis.fetch = async (_url, options = {}) => {
+    const body = options.body ? JSON.parse(options.body) : {}
+    return new Response(JSON.stringify({
+      success: true,
+      data: {
+        status: 'completed',
+        data: [body.return_raw_text
+          ? { id: 'SHARED1', memory: 'shared evidence synthetic memory', raw_text: 'shared evidence synthetic memory' }
+          : { id: 'SHARED1', memory: 'shared evidence synthetic memory' }],
+      },
   }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
   t.after(() => { globalThis.fetch = originalFetch })
   await searchProjectMemory({
     baseUrl: 'http://synthetic.invalid', apiKey: 'synthetic-key-shared-evidence',
-    namespace: bound.namespace, query: 'shared', topK: 4, view: 'summary',
+    namespace: bound.namespace, query: 'shared', topK: 4, view: 'prefer_raw',
+    evidenceContext: { projectId: 'p-aaaaaaaaaaaa', scopeKey: 'session-shared' },
   })
-  const matched = await f.service.verifySearchEvidence('p-aaaaaaaaaaaa', ['SHARED1'])
+  const matched = await f.service.verifySearchEvidence('p-aaaaaaaaaaaa', ['SHARED1'], { scopeKey: 'session-shared' })
   assert.equal(matched.length, 1)
   assert.equal(matched[0].verified, true)
   assert.equal(matched[0].memory, 'shared evidence synthetic memory')
-  assert.deepEqual(await f.service.verifySearchEvidence('p-bbbbbbbbbbbb', ['SHARED1']), [])
+  assert.deepEqual(await f.service.verifySearchEvidence('p-bbbbbbbbbbbb', ['SHARED1'], { scopeKey: 'session-shared' }), [])
+  const wrongScope = await f.service.verifySearchEvidence('p-aaaaaaaaaaaa', ['SHARED1'], { scopeKey: 'other-session' })
+  assert.equal(wrongScope[0].verified, false)
+  assert.equal(wrongScope[0].status, 'scope_mismatch')
 })

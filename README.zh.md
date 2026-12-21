@@ -15,7 +15,7 @@ DSH 通过 [`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepsee
 - 只有飞书 / Lark **群聊**（含话题群）可以使用；私聊和 QQ 群聊会被拒绝。
 - `connection-service` 导出的进程内协议标识为 `protocolVersion: 2`；检索支持按受管 namespace 共享内存证据（不写盘），仅同进程有效。
 
-> 本版本 `0.2.2` 保持 `0.2.1` 的功能与接口，仅拆分内部模块并保持公开导出兼容。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
+> 本版本 `0.3.0` 在 `0.2.2` 基础上新增受作用域检索证据协议（`evidenceProtocolVersion: 2`）并保持现有连接/绑定公开接口。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
 
 ## 供其它 DSH 插件复用
 
@@ -30,9 +30,15 @@ MemoraX 联通能力的插件应调用这个宿主机接口，而不是复制飞
 - `src/connection-service.js`：宿主连接用例编排，保留 `createConnectionService` 稳定接口。
 - `src/binding-registry.js` / `src/binding-state.js`：绑定判定与绑定文件状态、原子写入。
 - `src/memorax-client.js`：稳定重导出 facade；HTTP 在 `memorax-transport.js`，Search 投影在 `search-contract.js`，Add 状态机在 `write-contract.js`。
-- `src/evidence-store.js`：同进程检索证据的存储封装。
+- `src/evidence-store.js`：同进程短期证据账本（`evidenceRef`、范围/内容版本/有效期/截断与原文判定）。
 - `src/feishu-client.js`：仅负责 Feishu OpenAPI 出站调用与消息回应。
 - `src/index.js`：DSH 工具 schema、运行时校验、渲染与装配。
+
+### 检索证据与工作定向
+
+- Search 返回短期、不透明 `evidenceRef`；它绑定项目、namespace、调用会话范围、查询、投影、内容版本、读取时间和 10 分钟有效期（同进程内存，容量按项目上限淘汰，不落盘）。命中只作线索。
+- `verifySearchEvidence` 不再本地缓存优先：每次在相同项目/namespace/会话范围内重读原文（mock 网络测试覆盖），仍要求未截断 `raw` 且无原文缺失。摘要、事实、截断、原文缺失、过期后内容版本变化、跨会话或来源不明都不算核实；尚未升级的旧桥没有该协议，MGMN 会自动关闭采用。
+- 独立桥当前没有可信工作写入会话映射，因此搜索工具不暴露 `workRef` 参数；手动传入仍明确拒绝，不会静默退化为普通检索。普通检索不会默认附加工作过滤。
 
 ## 前置条件
 

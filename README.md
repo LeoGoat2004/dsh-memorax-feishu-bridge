@@ -17,7 +17,7 @@ This DSH bridge binds each Feishu / Lark group served by [`@deepseek-ai/dsh-im-b
   direct chats and QQ groups are rejected.
 - `connection-service` reports `protocolVersion: 2`; same-process bridge instances may share in-memory verified search evidence by opaque namespace (never persisted).
 
-> Version `0.2.2` keeps the `0.2.1` behavior and public exports while splitting internal modules. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
+> Version `0.3.0` adds a scoped search-evidence protocol (`evidenceProtocolVersion: 2`) on top of `0.2.2` while keeping the existing public connection/binding interfaces. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
 
 ## Requirements
 
@@ -100,8 +100,14 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
 
 - `src/connection-service.js` orchestrates host connection use cases and keeps the stable `createConnectionService` interface.
 - `src/binding-registry.js` / `src/binding-state.js` own binding decisions and binding-file persistence.
-- `src/memorax-client.js` is the stable re-export facade; HTTP transport, Search projection, Add state machine and evidence storage live in `memorax-transport.js`, `search-contract.js`, `write-contract.js` and `evidence-store.js`.
+- `src/memorax-client.js` is the stable re-export facade; HTTP transport, Search projection and Add state machine live in `memorax-transport.js`, `search-contract.js` and `write-contract.js`. `evidence-store.js` is the process-local short-lived evidence ledger (`evidenceRef`, scope, content version, expiry, truncation/raw checks).
 - `src/feishu-client.js` owns outbound Feishu OpenAPI calls and reactions; `src/index.js` owns DSH tool schemas, validation, rendering and assembly.
+
+### Search evidence and work targeting
+
+- Search emits short-lived opaque `evidenceRef` values bound to project, namespace, calling-session scope, query, projection, content version, read time and a 10-minute expiry. Entries live only in same-process memory with a per-project capacity limit; a hit is only a lead.
+- `verifySearchEvidence` never prefers a local cached value: it re-reads in the same bound domain (mock-network tested), requiring untruncated `raw` content with no missing raw text. Summary/fact hits, truncation, missing raw text, post-expiry content changes, other sessions and unknown sources are not verified. Older bridge releases lack this protocol, so MGMN closes adoption on those installations.
+- Without a trusted write-session mapping the standalone search tool does not expose a `workRef` parameter; manually passing it still fails explicitly rather than silently degrading to an ordinary search. Ordinary search never adds a work filter by default.
 
 ## Related
 

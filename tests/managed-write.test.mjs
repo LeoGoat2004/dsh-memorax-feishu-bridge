@@ -63,6 +63,9 @@ test('managed bot direct write is blocked before Add and view parameters stay na
     assertHostSchema(definition.parameters, `${name}.parameters`)
     assertHostSchema(definition.output.schema, `${name}.output.schema`)
   }
+  assert.equal(Object.hasOwn(tools.get('memorax_feishu_search').parameters.properties, 'workRef'), false,
+    'without a trusted work-session mapping the standalone tool does not offer a workRef option')
+  assert.match(tools.get('memorax_feishu_search').description, /没有可信工作写入会话映射/)
 
   const originalFetch = globalThis.fetch
   const calls = []

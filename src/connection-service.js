@@ -9,7 +9,7 @@ import {
 import {
   searchProjectMemory, rememberProjectMemory, SEARCH_VIEWS,
 } from './memorax-client.js'
-import { SearchEvidenceStore } from './evidence-store.js'
+import { SEARCH_EVIDENCE_VERSION, SearchEvidenceStore } from './evidence-store.js'
 import { createBindingState } from './binding-state.js'
 import { createFeishuClient } from './feishu-client.js'
 
@@ -106,6 +106,7 @@ export function createConnectionService(ctx, {
 
   return {
     protocolVersion: MANAGED_PROTOCOL_VERSION,
+    evidenceProtocolVersion: SEARCH_EVIDENCE_VERSION,
     readLocalBindings,
     async forProject(projectId) {
       const bindings = await readLocalBindings()
@@ -125,6 +126,8 @@ export function createConnectionService(ctx, {
       if (!Number.isInteger(topK) || topK < 1 || topK > 10) throw error('INVALID', 'top_k 必须是 1–10 的整数', 400)
       const view = options?.view ?? 'summary'
       if (!SEARCH_VIEWS.includes(view)) throw error('INVALID', '不支持的检索视图', 400)
+      const scopeKey = typeof options?.scopeKey === 'string' && options.scopeKey.trim()
+        ? options.scopeKey.trim() : null
       let workFilter
       if (options?.workRef !== undefined) {
         const workRef = typeof options.workRef === 'string' ? options.workRef.trim() : ''
@@ -147,22 +150,87 @@ export function createConnectionService(ctx, {
       const value = await searchProjectMemory({
         baseUrl: config.baseUrl, apiKey: key, namespace: channel.namespace,
         query: normalizedQuery, topK, view, workFilter, timeoutMs: 25000,
+        evidenceContext: { projectId, scopeKey, workFilter },
       })
-      evidenceStore.record(projectId, value)
       return {
         query: value.query, requestedView: value.requestedView,
         count: value.count, results: value.results, truncated: value.truncated,
       }
     },
-    async verifySearchEvidence(projectId, ids = []) {
+    async verifySearchEvidence(projectId, ids = [], options = {}) {
       if (!Array.isArray(ids) || ids.length > 10) return []
-      let namespace = null
-      try {
-        const bindings = await readLocalBindings()
-        const channels = Object.values(bindings.channels || {}).filter(item => item?.projectId === projectId)
-        if (channels.length === 1 && typeof channels[0].namespace === 'string') namespace = channels[0].namespace
-      } catch { /* No shared namespace means only this service's evidence is usable. */ }
-      return evidenceStore.verify(projectId, namespace, ids)
+      let project
+      try { project = await projectChannel(projectId) } catch { return [] }
+      const namespace = project.channel.namespace
+      const scopeKey = typeof options?.scopeKey === 'string' ? options.scopeKey.trim() : ''
+      const verified = []
+      for (const locator of ids) {
+        if (typeof locator !== 'string' || !locator) continue
+        const lookup = evidenceStore.lookup(projectId, namespace, locator, { scopeKey })
+        if (lookup.status === 'scope_mismatch' || lookup.status === 'unknown_source') {
+          verified.push({
+            id: lookup.entry?.memoryId || locator, verified: false, status: lookup.status,
+            reason: lookup.status === 'scope_mismatch'
+              ? '证据属于其他会话或范围，不能跨范围采用' : '证据来源域不明确，不能核实',
+          })
+          continue
+        }
+        const previous = lookup.entry || null
+        if (!previous || typeof previous.query !== 'string' || !previous.query) {
+          verified.push({ id: previous?.memoryId || locator, verified: false, status: 'not_found', reason: '没有可回查的同域检索证据' })
+          continue
+        }
+        // A hit is only a lead. Re-read inside the same bound domain and use
+        // the server's current content; never trust the local cached value.
+        try {
+          const fresh = await searchProjectMemory({
+            baseUrl: config.baseUrl, apiKey: project.key, namespace,
+            query: previous.query, topK: 10, view: 'prefer_raw',
+            workFilter: previous.workFilter || undefined, timeoutMs: 25000,
+            evidenceContext: {
+              projectId, scopeKey, workFilter: previous.workFilter,
+              ttlMs: evidenceStore.ttlMs, maxPerProject: evidenceStore.maxPerProject,
+            },
+          })
+          const item = fresh.results.find(candidate => candidate.id === previous.memoryId)
+          if (!item) {
+            verified.push({ id: previous.memoryId, verified: false, status: 'not_found', reason: '同域回查未找到该记忆，不能确认原缓存' })
+            continue
+          }
+          const freshLookup = evidenceStore.lookup(projectId, namespace, item.evidenceRef, { scopeKey })
+          if (freshLookup.status !== 'verified') {
+            verified.push({
+              id: previous.memoryId, evidenceRef: item.evidenceRef, verified: false,
+              status: `reread_${freshLookup.status}`,
+              projection: item.projection, rawMissing: item.rawMissing, truncated: item.truncated === true,
+              reason: '回查结果不是未截断的原文投影，不能作为正式决定',
+            })
+            continue
+          }
+          const current = freshLookup.entry
+          const previousWasComplete = previous.projection === 'raw' && previous.truncated !== true
+            && previous.rawMissing !== true && typeof previous.contentVersion === 'string'
+          if (previousWasComplete && previous.contentVersion !== current.contentVersion) {
+            verified.push({
+              id: previous.memoryId, evidenceRef: current.ref, verified: false, status: 'version_conflict',
+              projection: 'raw', rawMissing: current.rawMissing, truncated: false,
+              contentVersion: current.contentVersion, previousVersion: previous.contentVersion,
+              reason: '同一记忆内容版本已变化，原确认不能自动继承，请重新核实',
+            })
+            continue
+          }
+          verified.push({
+            id: current.memoryId, evidenceRef: current.ref, query: current.query,
+            requestedView: current.requestedView, projection: current.projection,
+            rawMissing: current.rawMissing, truncated: current.truncated,
+            contentVersion: current.contentVersion, readAt: current.readAt, expiresAt: current.expiresAt,
+            verified: true, memory: current.memory,
+          })
+        } catch {
+          verified.push({ id: previous.memoryId, verified: false, status: 'reread_failed', reason: '同域回查失败，暂待核实' })
+        }
+      }
+      return verified
     },
     async addMemory(projectId, { content, kind = 'note' } = {}) {
       const { channel, key } = await projectChannel(projectId)

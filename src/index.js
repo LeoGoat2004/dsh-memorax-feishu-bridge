@@ -62,7 +62,7 @@ export function apply(ctx, inputConfig) {
       '检索当前飞书群绑定的 MemoraX 项目中的团队记忆。'
       + '当群成员问及“之前/上次/谁决定的/为什么这么定/还有什么待办/交接”时，或要引用团队过去的决议、待办、踩坑记录时，必须先调用本工具检索，再根据返回的记忆作答。'
       + '返回记忆的 id、内容、记录时间和来源元数据。本次空结果只能说明本次未检索到，不能推断团队从来没有相关记录，不要编造历史。'
-      + '可通过 view 按需选择摘要、细粒度线索、优先核对原文或原文投影；原文缺失或粒度未确认时必须如实说明，不能把摘要当完整原文。workRef 只有存在可信写入会话映射时才可定向核对，未配置时会明确拒绝而不是放宽。'
+      + '可通过 view 按需选择摘要、细粒度线索、优先核对原文或原文投影；原文缺失或粒度未确认时必须如实说明，不能把摘要当完整原文。当前独立桥没有可信工作写入会话映射，不提供 workRef 定向核对，也不会把它静默改写为普通检索。'
       + '本工具只查询当前飞书群绑定的记忆域和项目，不能跨群或跨项目查询；私聊和 QQ 群聊会被拒绝。',
     parameters: {
       type: 'object',
@@ -71,7 +71,6 @@ export function apply(ctx, inputConfig) {
         query: { type: 'string', description: '要查找的团队历史，用自然语言描述，最多 1024 个字符。' },
         top_k: { type: 'integer', description: '返回的最相关记忆条数，默认 4，可设 1–10；宁少勿滥。' },
         view: { type: 'string', enum: SEARCH_VIEWS, description: '可选检索投影：summary 摘要（默认）、facts 细粒度线索、prefer_raw 优先核对原文、raw 请求原文投影。' },
-        workRef: { type: 'string', description: '可选已登记工作引用；仅在有该工作的写入会话映射时用于定向核对，无映射会明确拒绝。' },
         chat: CHAT_PARAM,
       },
       required: ['query'],
@@ -104,6 +103,7 @@ export function apply(ctx, inputConfig) {
                 projection: { type: 'string', enum: ['summary', 'fact', 'raw', 'unknown'] },
                 rawMissing: { oneOf: [{ type: 'boolean' }, { type: 'null' }] },
                 truncated: { type: 'boolean' },
+                evidenceRef: { type: 'string' },
               },
               required: ['memory', 'projection', 'rawMissing', 'truncated'],
             },
@@ -122,12 +122,14 @@ export function apply(ctx, inputConfig) {
           lines.push(`[${index + 1}] ${item.memory}`)
           lines.push(`内容粒度：${itemProjectionLabel(item)}${item.truncated ? '；内容已截断，不能当作完整原文' : ''}`)
           if (item.id) lines.push(`记忆 ID：${item.id}`)
+          if (item.evidenceRef) lines.push(`短期证据引用：${item.evidenceRef}（仅同会话短期有效，不能替代团队确认）`)
           if (item.created_at) lines.push(`记录时间：${item.created_at}`)
           if (item.updated_at && item.updated_at !== item.created_at) lines.push(`更新时间：${item.updated_at}`)
           if (item.kind) lines.push(`类型：${item.kind}`)
           if (item.source) lines.push(`来源：${item.source}`)
         })
         lines.push('', '回答时请说明内容粒度与来源边界，并保留必要的记忆 ID 与时间；不要把摘要或截断内容当作完整原文。')
+        lines.push('当前未提供工作定向检索映射；本次是普通域检索，不会自动附加工作过滤。')
         return textBlock(lines.join('\n'))
       },
     },
@@ -143,6 +145,7 @@ export function apply(ctx, inputConfig) {
         throw new Error('当前桥没有该工作的可信写入会话映射，不能定向核对；请省略 workRef，使用普通检索。')
       }
       const scope = await scopeOf(exec, args?.chat)
+      const scopeKey = sessionIdOf(exec)
       const value = await searchProjectMemory({
         baseUrl: config.baseUrl,
         apiKey: await apiKey(scope.credentialRef),
@@ -152,6 +155,7 @@ export function apply(ctx, inputConfig) {
         view,
         signal: exec.signal,
         timeoutMs: config.requestTimeoutMs,
+        evidenceContext: { projectId: scope.projectId, scopeKey },
       })
       return { ...value, projectId: scope.projectId, projectName: scope.projectName }
     },
