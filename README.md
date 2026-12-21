@@ -17,7 +17,7 @@ This DSH bridge binds each Feishu / Lark group served by [`@deepseek-ai/dsh-im-b
   direct chats and QQ groups are rejected.
 - `connection-service` reports `protocolVersion: 2`; same-process bridge instances may share in-memory verified search evidence by opaque namespace (never persisted).
 
-> Version `0.2.0` adds managed protocol v2, one-shot managed search projections, and the managed write boundary. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
+> Version `0.2.1` adds managed protocol v2, one-shot managed search projections, and the managed write boundary. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
 
 ## Requirements
 

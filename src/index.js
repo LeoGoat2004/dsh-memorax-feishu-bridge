@@ -102,7 +102,7 @@ export function apply(ctx, inputConfig) {
                 source: { type: 'string' },
                 kind: { type: 'string' },
                 projection: { type: 'string', enum: ['summary', 'fact', 'raw', 'unknown'] },
-                rawMissing: { anyOf: [{ type: 'boolean' }, { type: 'null' }] },
+                rawMissing: { oneOf: [{ type: 'boolean' }, { type: 'null' }] },
                 truncated: { type: 'boolean' },
               },
               required: ['memory', 'projection', 'rawMissing', 'truncated'],

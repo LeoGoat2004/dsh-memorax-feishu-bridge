@@ -6,6 +6,25 @@ import path from 'node:path'
 import { apply } from '../src/index.js'
 import { teamNamespaceForChat } from '../src/feishu-session.js'
 
+const SCHEMA_KEYS = new Set([
+  'type', 'oneOf', 'properties', 'required', 'additionalProperties', 'items',
+  'enum', 'const', 'description', 'title', 'default', 'examples',
+])
+function assertHostSchema(node, where) {
+  if (node === undefined) return
+  assert.equal(typeof node, 'object', `${where} must be an object`)
+  assert.ok(!Array.isArray(node), `${where} must not be an array`)
+  for (const key of Object.keys(node)) {
+    assert.ok(SCHEMA_KEYS.has(key), `${where} uses unsupported JSON Schema keyword ${key}`)
+  }
+  if (node.properties) for (const [key, schema] of Object.entries(node.properties)) assertHostSchema(schema, `${where}.properties.${key}`)
+  if (node.items !== undefined) assertHostSchema(node.items, `${where}.items`)
+  if (node.oneOf !== undefined) {
+    assert.ok(Array.isArray(node.oneOf) && node.oneOf.length > 0, `${where}.oneOf must be a non-empty array`)
+    node.oneOf.forEach((schema, index) => assertHostSchema(schema, `${where}.oneOf[${index}]`))
+  }
+}
+
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
 }
@@ -40,6 +59,10 @@ test('managed bot direct write is blocked before Add and view parameters stay na
   }
   apply(ctx, { registryPath })
   assert.deepEqual([...tools.keys()].sort(), ['memorax_feishu_project_status', 'memorax_feishu_remember', 'memorax_feishu_search'])
+  for (const [name, definition] of tools) {
+    assertHostSchema(definition.parameters, `${name}.parameters`)
+    assertHostSchema(definition.output.schema, `${name}.output.schema`)
+  }
 
   const originalFetch = globalThis.fetch
   const calls = []

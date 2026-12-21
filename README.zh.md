@@ -15,7 +15,7 @@ DSH 通过 [`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepsee
 - 只有飞书 / Lark **群聊**（含话题群）可以使用；私聊和 QQ 群聊会被拒绝。
 - `connection-service` 导出的进程内协议标识为 `protocolVersion: 2`；检索支持按受管 namespace 共享内存证据（不写盘），仅同进程有效。
 
-> 本版本 `0.2.0` 新增受管协议 v2、单次受管检索投影和受管写入边界。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
+> 本版本 `0.2.1` 新增受管协议 v2、单次受管检索投影和受管写入边界。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
 
 ## 供其它 DSH 插件复用
 
