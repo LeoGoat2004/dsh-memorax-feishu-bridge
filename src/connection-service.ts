@@ -276,7 +276,7 @@ export function createConnectionService(ctx, {
     },
     async bind({
       apiKey, projectName = '', projectRef = null, chatId, chatName, botIds, projectId,
-    }) {
+    }: any): Promise<any> {
       return withBindLock(async () => {
         if (!connector()) throw error('UNAVAILABLE', 'DSH 消息渠道未启用', 503)
         if (!chatId || typeof chatId !== 'string') throw error('INVALID', '请选择一个飞书群', 400)

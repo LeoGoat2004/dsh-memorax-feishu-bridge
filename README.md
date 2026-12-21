@@ -17,7 +17,7 @@ This DSH bridge binds each Feishu / Lark group served by [`@deepseek-ai/dsh-im-b
   direct chats and QQ groups are rejected.
 - `connection-service` reports `protocolVersion: 2`; same-process bridge instances may share in-memory verified search evidence by opaque namespace (never persisted).
 
-> Version `0.4.0` migrates the source to TypeScript and emits ESM JavaScript to `dist/`; the public connection/binding interfaces from `0.3.0` are unchanged. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
+> Version `0.4.0` keeps the scoped search-evidence protocol (`evidenceProtocolVersion: 2`) and the existing public connection/binding interfaces. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
 
 ## Requirements
 
@@ -115,7 +115,7 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
 
 ## Contributing
 
-Issues and pull requests are welcome. Run `npm test` (which compiles TypeScript first) before sending a change, and
+Issues and pull requests are welcome. Run `npm test` before sending a change, and
 never include real API keys, chat ids, or group content in an issue.
 
 See [ARCHITECTURE.md](docs/ARCHITECTURE.md), [SECURITY.md](SECURITY.md), and

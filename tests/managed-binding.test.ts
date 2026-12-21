@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createConnectionService } from '../dist/src/connection-service.js'
-import { searchProjectMemory } from '../dist/src/memorax-client.js'
-import { teamNamespaceForChat } from '../dist/src/feishu-session.js'
+import { createConnectionService } from '../src/connection-service.js'
+import { searchProjectMemory } from '../src/memorax-client.js'
+import { teamNamespaceForChat } from '../src/feishu-session.js'
 
 function fixture(t, { failConnector = false } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'feishu-bridge-managed-binding-'))
@@ -29,7 +29,7 @@ function fixture(t, { failConnector = false } = {}) {
     get: id => bots.find(bot => bot.id === id),
     state: () => ({ kind: 'running' }),
     update: async (id, patch) => {
-      if (shouldFail) { const failure = new Error('synthetic connector write failure'); failure.code = 'SYNTHETIC'; throw failure }
+      if (shouldFail) { const failure: any = new Error('synthetic connector write failure'); failure.code = 'SYNTHETIC'; throw failure }
       Object.assign(bots.find(bot => bot.id === id), patch)
     },
   }
@@ -99,14 +99,14 @@ test('serialised binds cannot overwrite the same chat and a half bind is reporte
   assert.match(results.find(item => item.status === 'rejected').reason.message, /已绑定到另一个/)
   const registry = JSON.parse(fs.readFileSync(f.registryPath, 'utf8'))
   assert.equal(Object.keys(registry.bindings).length, 1)
-  assert.ok(['p-111111111111', 'p-222222222222'].includes(Object.values(registry.bindings)[0].projectId))
+    assert.ok(['p-111111111111', 'p-222222222222'].includes((Object.values(registry.bindings)[0] as any).projectId))
 
   const g = fixture(t, { failConnector: true })
   const key = 'synthetic-key-recoverable'
   const bindArgs = {
     apiKey: key, projectId: 'p-aaaaaaaaaaaa', projectName: 'Recover', chatId: 'oc_recover', chatName: 'Recover', botIds: ['bot-a'],
   }
-  await assert.rejects(() => g.service.bind(bindArgs), error => error.code === 'UNAVAILABLE' && /绑定未完成（阶段：connector）/.test(error.message))
+    await assert.rejects(() => g.service.bind(bindArgs), (error: any) => error.code === 'UNAVAILABLE' && /绑定未完成（阶段：connector）/.test(error.message))
   const pending = JSON.parse(fs.readFileSync(path.join(g.stateDir, 'binding-pending.json'), 'utf8'))
   assert.equal(pending.needsReview, true)
   assert.equal(pending.step, 'connector')
@@ -200,7 +200,7 @@ test('connection search records scoped evidence and rejects unmapped work filter
   const originalFetch = globalThis.fetch
   const calls = []
   globalThis.fetch = async (url, options = {}) => {
-    const body = options.body ? JSON.parse(options.body) : undefined
+      const body = options.body ? JSON.parse(options.body as string) : undefined
     calls.push({ url, body })
     return new Response(JSON.stringify({
       success: true,
@@ -244,7 +244,7 @@ test('same-process standalone bridge search evidence is usable only for the matc
   })
   const originalFetch = globalThis.fetch
   globalThis.fetch = async (_url, options = {}) => {
-    const body = options.body ? JSON.parse(options.body) : {}
+      const body = options.body ? JSON.parse(options.body as string) : {}
     return new Response(JSON.stringify({
       success: true,
       data: {

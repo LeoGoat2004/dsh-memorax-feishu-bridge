@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { EVIDENCE_TTL_MS, SearchEvidenceStore, evidenceClock, resetSharedEvidenceForTests } from '../dist/src/evidence-store.js'
+import { EVIDENCE_TTL_MS, SearchEvidenceStore, evidenceClock, resetSharedEvidenceForTests } from '../src/evidence-store.js'
 
 test('SearchEvidenceStore issues scoped refs and verifies only untruncated raw evidence', () => {
   resetSharedEvidenceForTests()

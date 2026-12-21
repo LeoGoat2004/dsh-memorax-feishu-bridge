@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { normalizeConfig } from '../dist/src/config.js'
-import { resolveProjectBinding } from '../dist/src/binding-registry.js'
-import { teamNamespaceForChat } from '../dist/src/feishu-session.js'
+import { normalizeConfig } from '../src/config.js'
+import { resolveProjectBinding } from '../src/binding-registry.js'
+import { teamNamespaceForChat } from '../src/feishu-session.js'
 
 const chatA = { key: 'lark:cli_test|oc_group_a', bot: 'lark:cli_test', ref: { id: 'oc_group_a', type: 'group' } }
 const chatB = { key: 'lark:cli_test|oc_group_b', bot: 'lark:cli_test', ref: { id: 'oc_group_b', type: 'group' } }

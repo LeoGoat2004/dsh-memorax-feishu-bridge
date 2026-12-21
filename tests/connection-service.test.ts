@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createConnectionService } from '../dist/src/connection-service.js'
+import { createConnectionService } from '../src/connection-service.js'
 
 test('connection service binds and routes projects without touching unrelated bots', async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'feishu-bridge-service-'))
@@ -30,7 +30,7 @@ test('connection service binds and routes projects without touching unrelated bo
     assert.deepEqual(bots[0].access.chats, ['oc_existing', 'oc_new'])
     assert.deepEqual(bots[1].access.chats, ['oc_other'], 'unmanaged bot keeps its own state')
     const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'))
-    const record = Object.values(registry.bindings)[0]
+    const record: any = Object.values(registry.bindings)[0]
     assert.match(record.credentialRef, /^SCOPED_PREFIX_/)
     assert.equal(secrets.get(record.credentialRef), key)
     const channel = await service.forProject('p-external-1')

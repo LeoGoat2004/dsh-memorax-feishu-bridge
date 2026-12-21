@@ -94,7 +94,7 @@ export function matchBoundChat(record, value) {
  * explicit defaultNamespace (for local inspection from the DSH Web UI). In all
  * cases the namespace must have a binding; an unbound namespace fails closed.
  */
-export async function resolveProjectBinding({ sessionId, config, im, chat }) {
+export async function resolveProjectBinding({ sessionId, config, im, chat }: any) {
   const registry = await readBindingRegistry(config.registryPath)
   let namespace
   let source

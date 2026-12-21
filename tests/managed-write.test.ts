@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { apply } from '../dist/src/index.js'
-import { teamNamespaceForChat } from '../dist/src/feishu-session.js'
+import { apply } from '../src/index.js'
+import { teamNamespaceForChat } from '../src/feishu-session.js'
 
 const SCHEMA_KEYS = new Set([
   'type', 'oneOf', 'properties', 'required', 'additionalProperties', 'items',
@@ -70,7 +70,7 @@ test('managed bot direct write is blocked before Add and view parameters stay na
   const originalFetch = globalThis.fetch
   const calls = []
   globalThis.fetch = async (url, options = {}) => {
-    calls.push({ url, body: options.body ? JSON.parse(options.body) : undefined })
+    calls.push({ url, body: options.body ? JSON.parse(options.body as string) : undefined })
     return jsonResponse({ success: true, data: { status: 'completed', output_mode: 'raw', data: [{ id: 'm-raw', memory: 'verbatim synthetic text' }] } })
   }
   t.after(() => { globalThis.fetch = originalFetch })

@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { searchProjectMemory } from '../dist/src/memorax-client.js'
+import { searchProjectMemory } from '../src/memorax-client.js'
 
 function mockFetch(t, responder) {
   const original = globalThis.fetch
   const calls = []
   globalThis.fetch = async (url, options = {}) => {
-    const body = options.body ? JSON.parse(options.body) : undefined
+    const body = options.body ? JSON.parse(options.body as string) : undefined
     calls.push({ url, method: options.method, body, headers: options.headers })
     return responder({ url, options, body })
   }

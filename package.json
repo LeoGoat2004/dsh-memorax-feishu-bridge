@@ -48,7 +48,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test --test-isolation=none --test-concurrency=1 tests/*.test.mjs",
+    "test": "npm run build && node --test --test-isolation=none --test-concurrency=1 dist/tests/*.test.js",
     "prepare": "npm run build",
     "prepack": "npm run build"
   },

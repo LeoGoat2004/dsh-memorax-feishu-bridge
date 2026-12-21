@@ -15,7 +15,7 @@ DSH 通过 [`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepsee
 - 只有飞书 / Lark **群聊**（含话题群）可以使用；私聊和 QQ 群聊会被拒绝。
 - `connection-service` 导出的进程内协议标识为 `protocolVersion: 2`；检索支持按受管 namespace 共享内存证据（不写盘），仅同进程有效。
 
-> 本版本 `0.4.0` 将源码迁移到 TypeScript 并编译输出 ESM JavaScript 到 `dist/`；`0.3.0` 的公开连接/绑定接口保持不变。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
+> 本版本 `0.4.0` 保持受作用域检索证据协议（`evidenceProtocolVersion: 2`）和现有连接/绑定公开接口。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
 
 ## 供其它 DSH 插件复用
 
@@ -130,7 +130,7 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
 
 ## 参与贡献
 
-欢迎提交 issue 和 pull request。提交前请先运行 `npm test`（会先编译 TypeScript）；issue 里请不要包含真实的
+欢迎提交 issue 和 pull request。提交前请先运行 `npm test`；issue 里请不要包含真实的
 API Key、chat id 或群聊内容。
 
 架构说明见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)，安全说明见 [SECURITY.md](SECURITY.md)，许可证见 [LICENSE](LICENSE)。
