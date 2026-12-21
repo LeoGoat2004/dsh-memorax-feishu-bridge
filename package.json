@@ -1,6 +1,6 @@
 {
   "name": "@memorax-hackathon/dsh-memorax-feishu-bridge",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "description": "MemoraX Feishu Group Bridge: binds Feishu/Lark group chats served by the DSH IM connector to MemoraX projects through project-scoped API keys.",
   "license": "MIT",
@@ -48,7 +48,7 @@
     "scripts"
   ],
   "scripts": {
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test --test-isolation=none --test-concurrency=1 tests/*.test.mjs"
   },
   "dsh": {
     "bundle": {

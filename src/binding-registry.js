@@ -9,11 +9,18 @@ import { isFeishuGroupChat, teamNamespaceForChat } from './feishu-session.js'
  * the DSH credential store.
  */
 export async function readBindingRegistry(registryPath) {
+  let text
   let registry
   try {
-    registry = JSON.parse(await readFile(registryPath, 'utf8'))
-  } catch {
+    text = await readFile(registryPath, 'utf8')
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw new Error(`记忆项目绑定注册表无法读取：${registryPath}。`)
     throw new Error(`找不到或无法读取记忆项目绑定注册表：${registryPath}。请按插件 README 的绑定步骤创建它。`)
+  }
+  try {
+    registry = JSON.parse(text)
+  } catch {
+    throw new Error(`记忆项目绑定注册表不是合法 JSON：${registryPath}。`)
   }
   if (!registry || typeof registry !== 'object' || Array.isArray(registry)) {
     throw new Error('记忆项目绑定注册表格式无效：应为 JSON 对象。')
@@ -25,6 +32,34 @@ export async function readBindingRegistry(registryPath) {
     throw new Error('记忆项目绑定注册表缺少 bindings 对象。')
   }
   return registry
+}
+
+export const MANAGED_PROTOCOL_VERSION = 2
+export const MANAGED_CREDENTIAL_PREFIX = 'MEMORAX_MGMN_'
+
+export function bindingLooksManaged(binding) {
+  return Boolean(binding?.managed)
+    || String(binding?.credentialRef || '').startsWith(MANAGED_CREDENTIAL_PREFIX)
+}
+
+/**
+ * Managed domains are recognised by the shared registry, not by a caller's
+ * naming or claimed project. Both the MGMN service and standalone bridge plugin
+ * verify owner, protocol version, prefix and stable project ID against it.
+ */
+export function managedBindingIssue(binding, config) {
+  if (!bindingLooksManaged(binding)) return null
+  const managed = binding?.managed
+  if (!managed || typeof managed !== 'object' || Array.isArray(managed)
+    || managed.owner !== 'mgmn'
+    || managed.protocolVersion !== MANAGED_PROTOCOL_VERSION
+    || typeof managed.namespacePrefix !== 'string'
+    || managed.namespacePrefix !== config.namespacePrefix
+    || typeof managed.projectId !== 'string'
+    || managed.projectId !== binding.projectId) {
+    return '受管群的绑定登记与服务协议不一致（owner、protocolVersion、namespacePrefix 或项目 ID），已停止该域操作；请由管理员迁移并核对绑定。'
+  }
+  return null
 }
 
 function boundChatKeys(record) {
@@ -64,9 +99,12 @@ export async function resolveProjectBinding({ sessionId, config, im, chat }) {
   let namespace
   let source
   const record = im?.sessions?.of?.(sessionId)
+  let trigger
+  let recordTriggerKey
   if (record) {
-    let trigger = im.sessions.trigger?.(sessionId)
+    trigger = im.sessions.trigger?.(sessionId)
     if (!trigger && record.sessionId !== sessionId) trigger = im.sessions.trigger?.(record.sessionId)
+    recordTriggerKey = trigger?.chat?.key
     let chatKey
     if (typeof chat === 'string' && chat.trim() !== '') {
       chatKey = matchBoundChat(record, chat)
@@ -96,11 +134,37 @@ export async function resolveProjectBinding({ sessionId, config, im, chat }) {
     || typeof binding.projectId !== 'string' || binding.projectId.trim() === '') {
     throw new Error(`当前团队记忆域 ${namespace} 尚未绑定 MemoraX 项目和该项目的专属 API Key，已拒绝读写，避免误用其他项目。请按 README 在绑定注册表中登记 projectId、projectName、credentialRef。`)
   }
+  const issue = managedBindingIssue(binding, config)
+  if (issue) throw new Error(issue)
+  const managed = Boolean(bindingLooksManaged(binding))
+  if (managed) {
+    if (!record) throw new Error('受管项目只能在当前飞书群的触发轮次中操作，不能回落到 defaultNamespace。')
+    const triggerKey = trigger?.chat?.key
+    if (typeof triggerKey !== 'string' || triggerKey === '') {
+      throw new Error('受管项目缺少当前可信触发消息，不能确定工作域。')
+    }
+    if (!matchBoundChat(record, triggerKey)) {
+      throw new Error('受管项目的当前触发群不属于该会话绑定，已拒绝跨群操作。')
+    }
+    if (typeof chat === 'string' && chat.trim() !== '') {
+      const requested = matchBoundChat(record, chat)
+      if (!requested || (requested !== triggerKey && requested !== trigger?.chat?.ref?.id)) {
+        throw new Error('受管项目只接受与当前触发消息一致的 chat，不能用参数重定向工作域。')
+      }
+    }
+    const chatInfo = im.chat?.(triggerKey) ?? trigger.chat
+    if (!isFeishuGroupChat(chatInfo)) throw new Error('受管项目只对当前触发的飞书/Lark 群聊开放。')
+    if (chatInfo.ref?.id && trigger?.chat?.ref?.id && chatInfo.ref.id !== trigger.chat.ref.id) {
+      throw new Error('当前触发消息与聊天信息指向不同群聊，已停止该域操作。')
+    }
+  }
   return {
     namespace,
     source,
     projectId: binding.projectId.trim(),
     projectName: typeof binding.projectName === 'string' ? binding.projectName.trim() : '',
+    projectRef: typeof binding.projectRef === 'string' ? binding.projectRef : null,
     credentialRef: binding.credentialRef.trim(),
+    managed,
   }
 }

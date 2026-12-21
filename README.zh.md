@@ -6,13 +6,16 @@ DSH 通过 [`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepsee
 
 ## 功能
 
-- `memorax_feishu_search`：检索当前飞书群绑定项目的团队记忆。
-- `memorax_feishu_remember`：保存决议、待办、踩坑或团队事实。
+- `memorax_feishu_search`：检索当前飞书群绑定项目的团队记忆。可显式选 `summary`（默认）、`facts`、`prefer_raw`、`raw` 单次投影；结果标出 `projection`、`rawMissing` 与 `truncated`，原文缺失回退摘要，投影未知不冒充原文。新增可选 `workRef`，没有受信写入会话映射时明确拒绝。旧摘要结果不会被说成已验证原文。
+- `memorax_feishu_remember`：保存决议、待办、踩坑或团队事实。对 MGMN 受管群（协议 v2）关闭 Bot 自动直写：在发任何 Add 前拒绝，提示由 owner 在 MGMN 控制台显式确认；额外 `confirmed` 字段不能放行。
 - `memorax_feishu_project_status`：查看当前飞书群绑定的项目。
 - 从当前 IM 回合的触发消息（`ctx.im.sessions.trigger`）取得飞书群聊；群
   `chat_id` 经 SHA-256 截断成不透明 namespace，不把原始 chat id 发给 MemoraX。
 - 直接调用 MemoraX 官方 API，不依赖 MemoraX Code。
 - 只有飞书 / Lark **群聊**（含话题群）可以使用；私聊和 QQ 群聊会被拒绝。
+- `connection-service` 导出的进程内协议标识为 `protocolVersion: 2`；检索支持按受管 namespace 共享内存证据（不写盘），仅同进程有效。
+
+> 本版本 `0.2.0` 新增受管协议 v2、单次受管检索投影和受管写入边界。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
 
 ## 供其它 DSH 插件复用
 
@@ -103,6 +106,8 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
   `defaultNamespace` 时才能使用这些工具。
 - 记忆读写按群隔离（各自 namespace），但 DSH IM 的**分派会话本身**是同一个机器人
   跨群共享的（见 `dsh-im` 的说明）；本插件不改变 IM 宿主共享上下文的这一设计。
+- **受管域（MGMN 协议 v2）** 比独立群更严格：绑定记录含 `managed: {owner:"mgmn", protocolVersion:2, namespacePrefix, projectId}`；必须在当前回合飞书群触发轮次中操作，群和会话绑定、项目 ID 与协议元数据一致；显式 `chat` 只能指向本轮触发群，不能回落 `defaultNamespace`。缺元数据或身份不一致会停止该域操作。
+- 绑定更新串行化并原子写本地文件；分步写入失败返回“绑定未完成”并保留待核对状态，不报成功。旧 MGMN 形状仅在注册表、本地稳定项目、群和 namespace 唯一匹配时经一次受控 `bind` 迁移；冲突不覆盖。
 
 ## 相关插件
 

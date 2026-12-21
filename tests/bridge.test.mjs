@@ -94,7 +94,9 @@ test('the invoking turn resolves to its Feishu group project and credential refe
       source: 'feishu-group',
       projectId: 'project-a',
       projectName: 'Project A',
+      projectRef: null,
       credentialRef: 'KEY_A',
+      managed: false,
     })
   } finally {
     await rm(dir, { recursive: true, force: true })

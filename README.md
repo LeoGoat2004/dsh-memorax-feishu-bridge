@@ -6,8 +6,8 @@ This DSH bridge binds each Feishu / Lark group served by [`@deepseek-ai/dsh-im-b
 
 ## Features
 
-- `memorax_feishu_search` — search the group's bound MemoraX project.
-- `memorax_feishu_remember` — save decisions, todos, pitfalls, or team facts.
+- `memorax_feishu_search` — search the group's bound MemoraX project. Optional one-shot views: `summary` (default), `facts`, `prefer_raw`, `raw`; results report `projection`, `rawMissing`, and truncation. Raw-missing results fall back to summary; unknown projections are never mislabeled as raw. Optional `workRef` is rejected unless a trusted submission-session mapping exists.
+- `memorax_feishu_remember` — save decisions, todos, pitfalls, or team facts. Managed MGMN protocol-v2 groups refuse bot auto-write before any Add and direct the owner to explicit confirmation in the MGMN console; an extra `confirmed` field cannot bypass this.
 - `memorax_feishu_project_status` — show which project the current group uses.
 - Resolves the current Feishu group from the IM turn's trigger message
   (`ctx.im.sessions.trigger`); the namespace is an opaque SHA-256 prefix of the
@@ -15,6 +15,9 @@ This DSH bridge binds each Feishu / Lark group served by [`@deepseek-ai/dsh-im-b
 - Calls the official MemoraX API directly. No MemoraX Code dependency.
 - Only Feishu / Lark **group** chats (including topic groups) are accepted;
   direct chats and QQ groups are rejected.
+- `connection-service` reports `protocolVersion: 2`; same-process bridge instances may share in-memory verified search evidence by opaque namespace (never persisted).
+
+> Version `0.2.0` adds managed protocol v2, one-shot managed search projections, and the managed write boundary. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
 
 ## Requirements
 
@@ -90,6 +93,8 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
 - Memory namespaces are isolated per group, but the DSH IM dispatcher session
   itself is shared across chats by design (see `dsh-im`); this plugin does not
   change that.
+- **Managed domains (MGMN protocol v2)** require `managed: {owner:"mgmn", protocolVersion:2, namespacePrefix, projectId}` in the binding. They only operate from the current Feishu group trigger, verify session bindings, stable project ID, prefix, and protocol; an explicit `chat` must match the current trigger and may not fall back to `defaultNamespace`. Missing or mismatched metadata stops the domain.
+- Binding updates are serialized and local files are written atomically. A partial failure returns “binding incomplete” with pending review state instead of success. An old MGMN-shaped binding migrates only through one controlled `bind` when registry, local stable project, group, and namespace uniquely match; conflicts are never overwritten.
 
 ## Related
 

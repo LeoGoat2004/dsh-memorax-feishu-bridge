@@ -1,6 +1,6 @@
 import { normalizeConfig } from './config.js'
 import { resolveProjectBinding } from './binding-registry.js'
-import { KIND_LABELS, rememberProjectMemory, searchProjectMemory } from './memorax-client.js'
+import { KIND_LABELS, SEARCH_VIEWS, rememberProjectMemory, searchProjectMemory } from './memorax-client.js'
 
 export const name = 'memorax-feishu-bridge'
 export const inject = ['tools', 'credentials', 'im']
@@ -19,6 +19,21 @@ function sessionIdOf(exec) {
     throw new Error('MemoraX 飞书团队记忆工具需要一个 DSH Agent 会话。')
   }
   return id
+}
+
+const VIEW_LABELS = {
+  summary: '检索摘要',
+  facts: '细粒度线索',
+  prefer_raw: '优先核对原文',
+  raw: '请求原文投影',
+}
+
+function itemProjectionLabel(item) {
+  if (item.rawMissing === true) return '原文缺失，已回退'
+  if (item.projection === 'summary') return '摘要'
+  if (item.projection === 'fact') return '细粒度线索'
+  if (item.projection === 'raw') return '原文投影'
+  return '内容粒度未确认'
 }
 
 const CHAT_PARAM = {
@@ -46,7 +61,8 @@ export function apply(ctx, inputConfig) {
     description:
       '检索当前飞书群绑定的 MemoraX 项目中的团队记忆。'
       + '当群成员问及“之前/上次/谁决定的/为什么这么定/还有什么待办/交接”时，或要引用团队过去的决议、待办、踩坑记录时，必须先调用本工具检索，再根据返回的记忆作答。'
-      + '返回记忆的 id、内容、记录时间和来源元数据。没有命中就明确说团队记忆里没有记录，不要编造历史。'
+      + '返回记忆的 id、内容、记录时间和来源元数据。本次空结果只能说明本次未检索到，不能推断团队从来没有相关记录，不要编造历史。'
+      + '可通过 view 按需选择摘要、细粒度线索、优先核对原文或原文投影；原文缺失或粒度未确认时必须如实说明，不能把摘要当完整原文。workRef 只有存在可信写入会话映射时才可定向核对，未配置时会明确拒绝而不是放宽。'
       + '本工具只查询当前飞书群绑定的记忆域和项目，不能跨群或跨项目查询；私聊和 QQ 群聊会被拒绝。',
     parameters: {
       type: 'object',
@@ -54,6 +70,8 @@ export function apply(ctx, inputConfig) {
       properties: {
         query: { type: 'string', description: '要查找的团队历史，用自然语言描述，最多 1024 个字符。' },
         top_k: { type: 'integer', description: '返回的最相关记忆条数，默认 4，可设 1–10；宁少勿滥。' },
+        view: { type: 'string', enum: SEARCH_VIEWS, description: '可选检索投影：summary 摘要（默认）、facts 细粒度线索、prefer_raw 优先核对原文、raw 请求原文投影。' },
+        workRef: { type: 'string', description: '可选已登记工作引用；仅在有该工作的写入会话映射时用于定向核对，无映射会明确拒绝。' },
         chat: CHAT_PARAM,
       },
       required: ['query'],
@@ -67,12 +85,14 @@ export function apply(ctx, inputConfig) {
           projectId: { type: 'string' },
           projectName: { type: 'string' },
           query: { type: 'string' },
+          requestedView: { type: 'string', enum: SEARCH_VIEWS },
           count: { type: 'integer' },
+          truncated: { type: 'boolean' },
           results: {
             type: 'array',
             items: {
               type: 'object',
-              additionalProperties: true,
+              additionalProperties: false,
               properties: {
                 id: { type: 'string' },
                 memory: { type: 'string' },
@@ -81,35 +101,47 @@ export function apply(ctx, inputConfig) {
                 updated_at: { type: 'string' },
                 source: { type: 'string' },
                 kind: { type: 'string' },
+                projection: { type: 'string', enum: ['summary', 'fact', 'raw', 'unknown'] },
+                rawMissing: { anyOf: [{ type: 'boolean' }, { type: 'null' }] },
+                truncated: { type: 'boolean' },
               },
+              required: ['memory', 'projection', 'rawMissing', 'truncated'],
             },
           },
         },
-        required: ['namespace', 'query', 'count', 'results'],
+        required: ['namespace', 'query', 'requestedView', 'count', 'results', 'truncated'],
       },
       render(_args, value) {
         const project = projectTitle(value)
         if (!value || value.count === 0) {
-          return textBlock(`MemoraX 团队记忆（项目：${project}）：没有检索到与「${value?.query ?? ''}」相关的记录。请明确告诉群成员团队记忆里没有这条记录，不要编造历史。`)
+          return textBlock(`MemoraX 团队记忆（项目：${project}）：本次未检索到与「${value?.query ?? ''}」相关的记录（${VIEW_LABELS[value?.requestedView] || '检索摘要'}）。这只说明本次检索没有命中，不表示团队从未有过相关记录，不要编造历史。`)
         }
-        const lines = [`MemoraX 团队记忆（项目：${project}）检索到 ${value.count} 条相关记忆：`]
+        const lines = [`MemoraX 团队记忆（项目：${project}）本次返回 ${value.count} 条（${VIEW_LABELS[value.requestedView] || '检索摘要'}）：`]
         value.results.forEach((item, index) => {
           lines.push('')
           lines.push(`[${index + 1}] ${item.memory}`)
+          lines.push(`内容粒度：${itemProjectionLabel(item)}${item.truncated ? '；内容已截断，不能当作完整原文' : ''}`)
           if (item.id) lines.push(`记忆 ID：${item.id}`)
           if (item.created_at) lines.push(`记录时间：${item.created_at}`)
           if (item.updated_at && item.updated_at !== item.created_at) lines.push(`更新时间：${item.updated_at}`)
           if (item.kind) lines.push(`类型：${item.kind}`)
           if (item.source) lines.push(`来源：${item.source}`)
         })
-        lines.push('', '回答时请说明这些是来自团队记忆的记录，并保留必要的记忆 ID 与时间。')
+        lines.push('', '回答时请说明内容粒度与来源边界，并保留必要的记忆 ID 与时间；不要把摘要或截断内容当作完整原文。')
         return textBlock(lines.join('\n'))
       },
     },
     async execute(args, exec) {
       const query = typeof args?.query === 'string' ? args.query.trim() : ''
-      if (query === '') throw new Error('query 不能为空。')
-      const topK = Number.isInteger(args?.top_k) ? args.top_k : config.topK
+      if (query === '' || query.length > 1024) throw new Error('query 去除首尾空白后需为 1–1024 个字符。')
+      const topK = args?.top_k === undefined ? config.topK : args.top_k
+      if (!Number.isInteger(topK) || topK < 1 || topK > 10) throw new Error('top_k 必须是 1–10 的整数。')
+      const view = args?.view === undefined ? 'summary' : args.view
+      if (!SEARCH_VIEWS.includes(view)) throw new Error('view 必须是 summary、facts、prefer_raw 或 raw。')
+      if (args && Object.hasOwn(args, 'workRef')) {
+        if (typeof args.workRef !== 'string' || !args.workRef.trim()) throw new Error('workRef 必须是非空引用。')
+        throw new Error('当前桥没有该工作的可信写入会话映射，不能定向核对；请省略 workRef，使用普通检索。')
+      }
       const scope = await scopeOf(exec, args?.chat)
       const value = await searchProjectMemory({
         baseUrl: config.baseUrl,
@@ -117,6 +149,7 @@ export function apply(ctx, inputConfig) {
         namespace: scope.namespace,
         query,
         topK,
+        view,
         signal: exec.signal,
         timeoutMs: config.requestTimeoutMs,
       })
@@ -132,7 +165,8 @@ export function apply(ctx, inputConfig) {
       + 'kind=decision 时 content 要写清结论、理由、时间、决策人；kind=todo 要写清事项、负责人、截止时间；kind=pitfall 要写清问题与解决办法。'
       + 'content 应是一段自包含的中文陈述，保留群里给出的真实细节和提问者/决策人信息。'
       + '禁止写入 API Key、密码、手机号、身份证号、住址、私聊隐私或未经确认的猜测。'
-      + '工具会等待 MemoraX 异步写入完成；只有返回 status=saved 才能告诉群友“已保存”。',
+      + '工具会等待 MemoraX 异步写入完成；只有返回 status=saved 才能告诉群友“已保存”。'
+      + 'MGMN 受管的飞书群已关闭 Bot 自动直写：不会调用 Add，只提示由 DSH 本机所有者在 MGMN 控制台显式确认提交；传入 confirmed 等额外字段也无效。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -179,6 +213,9 @@ export function apply(ctx, inputConfig) {
       if (!Object.hasOwn(KIND_LABELS, kind)) throw new Error('kind 必须是 decision、todo、pitfall 或 note。')
       if (typeof args?.content !== 'string') throw new Error('content 必须是字符串。')
       const scope = await scopeOf(exec, args?.chat)
+      if (scope.managed) {
+        throw new Error('当前是 MGMN 受管飞书群，Bot 自动直写已关闭。请在 MGMN 控制台由 DSH 本机所有者核对内容并显式确认提交；本次没有调用 Memorax Add。')
+      }
       const value = await rememberProjectMemory({
         baseUrl: config.baseUrl,
         apiKey: await apiKey(scope.credentialRef),
