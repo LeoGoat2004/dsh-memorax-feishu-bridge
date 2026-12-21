@@ -1,2 +1,0 @@
-# Compiled ESM artifacts are published for direct plugin loading, but are not source.
-dist/** linguist-generated=true
