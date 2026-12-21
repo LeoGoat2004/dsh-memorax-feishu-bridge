@@ -31,12 +31,12 @@ reading any external session map.
 
 | Module | Responsibility | Does not do |
 | --- | --- | --- |
-| `src/index.js` | Registers the three `memorax_feishu_*` tools; validates arguments; renders compact results | Keep state, store secrets, read Feishu messages directly |
-| `src/feishu-session.js` | Derives the opaque namespace from a chat id; recognises Feishu / Lark group and topic chats | Decide who may use a bot |
-| `src/binding-registry.js` | Reads the user registry; resolves the triggering (or explicitly named) IM chat to `projectId`/`projectName`/`credentialRef`; rejects unbound or non-Feishu chats | Decide which project an API key belongs to |
-| `src/memorax-client.js` | Calls the official REST API; validates response shapes; polls async Add status | Mint keys or manage projects |
-| `src/config.js` | Defaults, `~` expansion, URL normalisation, timeouts | Contain deployment-specific ids |
-| `src/connection-service.js` | Host-facing connection port: project-scoped search/add, status, binding, chat discovery and receipt reaction. Callers supply an opaque project id and bot predicate | Know roles, private notes, memory graphs, or any caller's UI/workflow |
+| `src/index.ts` | Registers the three `memorax_feishu_*` tools; validates arguments; renders compact results | Keep state, store secrets, read Feishu messages directly |
+| `src/feishu-session.ts` | Derives the opaque namespace from a chat id; recognises Feishu / Lark group and topic chats | Decide who may use a bot |
+| `src/binding-registry.ts` | Reads the user registry; resolves the triggering (or explicitly named) IM chat to `projectId`/`projectName`/`credentialRef`; rejects unbound or non-Feishu chats | Decide which project an API key belongs to |
+| `src/memorax-client.ts` | Calls the official REST API; validates response shapes; polls async Add status | Mint keys or manage projects |
+| `src/config.ts` | Defaults, `~` expansion, URL normalisation, timeouts | Contain deployment-specific ids |
+| `src/connection-service.ts` | Host-facing connection port: project-scoped search/add, status, binding, chat discovery and receipt reaction. Callers supply an opaque project id and bot predicate | Know roles, private notes, memory graphs, or any caller's UI/workflow |
 
 The package has no build step and only uses Node built-ins.
 
@@ -45,7 +45,7 @@ The package has no build step and only uses Node built-ins.
 The three MCP-style tools remain the Feishu team-memory interface for ordinary
 direct use. Other DSH plugins should not copy their HTTP, token, registry or
 credential code. They can call `createConnectionService(ctx, options)` from
-`src/connection-service.js` and receive only connection operations:
+`src/connection-service.ts` and receive only connection operations:
 
 - `status`, `bind`, `forProject` / `readLocalBindings`;
 - `searchMemories`, `addMemory`;

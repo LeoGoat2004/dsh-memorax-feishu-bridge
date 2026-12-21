@@ -3,9 +3,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { normalizeBaseUrl, normalizeConfig } from '../src/config.js'
-import { resolveProjectBinding } from '../src/binding-registry.js'
-import { isFeishuGroupChat, teamNamespaceForChat } from '../src/feishu-session.js'
+import { normalizeBaseUrl, normalizeConfig } from '../dist/src/config.js'
+import { resolveProjectBinding } from '../dist/src/binding-registry.js'
+import { isFeishuGroupChat, teamNamespaceForChat } from '../dist/src/feishu-session.js'
 
 const BOT = 'lark:cli_test'
 const chatA = {

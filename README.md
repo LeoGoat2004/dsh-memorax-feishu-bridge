@@ -17,7 +17,7 @@ This DSH bridge binds each Feishu / Lark group served by [`@deepseek-ai/dsh-im-b
   direct chats and QQ groups are rejected.
 - `connection-service` reports `protocolVersion: 2`; same-process bridge instances may share in-memory verified search evidence by opaque namespace (never persisted).
 
-> Version `0.3.0` adds a scoped search-evidence protocol (`evidenceProtocolVersion: 2`) on top of `0.2.2` while keeping the existing public connection/binding interfaces. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
+> Version `0.4.0` migrates the source to TypeScript and emits ESM JavaScript to `dist/`; the public connection/binding interfaces from `0.3.0` are unchanged. Real DSH/Feishu/Memorax verification still needs to be completed in the target environment.
 
 ## Requirements
 
@@ -29,8 +29,8 @@ This DSH bridge binds each Feishu / Lark group served by [`@deepseek-ai/dsh-im-b
 
 ## Install
 
-Install this directory (the folder containing `package.json`) via **Plugins → Add
-plugin** in DSH Desktop, or with the CLI:
+Run `npm install && npm run build` in this directory, then install it via **Plugins
+→ Add plugin** in DSH Desktop, or with the CLI:
 
 ```bash
 npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memorax-feishu-bridge
@@ -44,7 +44,7 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
 2. Compute the namespace:
 
    ```bash
-   node scripts/feishu-namespace.mjs oc_xxxxxxxx
+   node dist/scripts/feishu-namespace.js oc_xxxxxxxx
    # t4-feishugroup-<first 16 hex chars of the SHA-256>
    ```
 
@@ -98,10 +98,10 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
 
 ### Source modules
 
-- `src/connection-service.js` orchestrates host connection use cases and keeps the stable `createConnectionService` interface.
-- `src/binding-registry.js` / `src/binding-state.js` own binding decisions and binding-file persistence.
-- `src/memorax-client.js` is the stable re-export facade; HTTP transport, Search projection and Add state machine live in `memorax-transport.js`, `search-contract.js` and `write-contract.js`. `evidence-store.js` is the process-local short-lived evidence ledger (`evidenceRef`, scope, content version, expiry, truncation/raw checks).
-- `src/feishu-client.js` owns outbound Feishu OpenAPI calls and reactions; `src/index.js` owns DSH tool schemas, validation, rendering and assembly.
+- `src/connection-service.ts` orchestrates host connection use cases and keeps the stable `createConnectionService` interface.
+- `src/binding-registry.ts` / `src/binding-state.ts` own binding decisions and binding-file persistence.
+- `src/memorax-client.ts` is the stable re-export facade; HTTP transport, Search projection and Add state machine live in `memorax-transport.ts`, `search-contract.ts` and `write-contract.ts`. `evidence-store.ts` is the process-local short-lived evidence ledger (`evidenceRef`, scope, content version, expiry, truncation/raw checks).
+- `src/feishu-client.ts` owns outbound Feishu OpenAPI calls and reactions; `src/index.ts` owns DSH tool schemas, validation, rendering and assembly.
 
 ### Search evidence and work targeting
 
@@ -115,7 +115,7 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
 
 ## Contributing
 
-Issues and pull requests are welcome. Run `npm test` before sending a change, and
+Issues and pull requests are welcome. Run `npm test` (which compiles TypeScript first) before sending a change, and
 never include real API keys, chat ids, or group content in an issue.
 
 See [ARCHITECTURE.md](docs/ARCHITECTURE.md), [SECURITY.md](SECURITY.md), and

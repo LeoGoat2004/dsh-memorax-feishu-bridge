@@ -15,7 +15,7 @@ export function normalizeBaseUrl(value) {
   return base.endsWith('/v1') ? base.slice(0, -3) : base
 }
 
-export function normalizeConfig(input = {}) {
+export function normalizeConfig(input: any = {}) {
   const registryPath = expandHome(input.registryPath) || DEFAULT_REGISTRY_PATH
   return {
     baseUrl: normalizeBaseUrl(input.baseUrl),

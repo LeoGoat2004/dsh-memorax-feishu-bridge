@@ -15,11 +15,11 @@ DSH 通过 [`@deepseek-ai/dsh-im-bundle`](https://www.npmjs.com/package/@deepsee
 - 只有飞书 / Lark **群聊**（含话题群）可以使用；私聊和 QQ 群聊会被拒绝。
 - `connection-service` 导出的进程内协议标识为 `protocolVersion: 2`；检索支持按受管 namespace 共享内存证据（不写盘），仅同进程有效。
 
-> 本版本 `0.3.0` 在 `0.2.2` 基础上新增受作用域检索证据协议（`evidenceProtocolVersion: 2`）并保持现有连接/绑定公开接口。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
+> 本版本 `0.4.0` 将源码迁移到 TypeScript 并编译输出 ESM JavaScript 到 `dist/`；`0.3.0` 的公开连接/绑定接口保持不变。真实 DSH/飞书/Memorax 联调仍需在目标环境逐项验收。
 
 ## 供其它 DSH 插件复用
 
-桥还导出 `src/connection-service.js` 的 `createConnectionService`。需要飞书或
+桥通过 `connection-service` 子路径导出 `createConnectionService`。需要飞书或
 MemoraX 联通能力的插件应调用这个宿主机接口，而不是复制飞书 token、绑定表、
 凭据解析或 Memorax HTTP 客户端。接口只处理连接：状态、绑定、按不透明
 `projectId` 搜索/追加以及收到消息的表情回应；它不读取调用方的角色、笔记或
@@ -27,12 +27,12 @@ MemoraX 联通能力的插件应调用这个宿主机接口，而不是复制飞
 
 ### 源码模块
 
-- `src/connection-service.js`：宿主连接用例编排，保留 `createConnectionService` 稳定接口。
-- `src/binding-registry.js` / `src/binding-state.js`：绑定判定与绑定文件状态、原子写入。
-- `src/memorax-client.js`：稳定重导出 facade；HTTP 在 `memorax-transport.js`，Search 投影在 `search-contract.js`，Add 状态机在 `write-contract.js`。
-- `src/evidence-store.js`：同进程短期证据账本（`evidenceRef`、范围/内容版本/有效期/截断与原文判定）。
-- `src/feishu-client.js`：仅负责 Feishu OpenAPI 出站调用与消息回应。
-- `src/index.js`：DSH 工具 schema、运行时校验、渲染与装配。
+- `src/connection-service.ts`：宿主连接用例编排，保留 `createConnectionService` 稳定接口。
+- `src/binding-registry.ts` / `src/binding-state.ts`：绑定判定与绑定文件状态、原子写入。
+- `src/memorax-client.ts`：稳定重导出 facade；HTTP 在 `memorax-transport.ts`，Search 投影在 `search-contract.ts`，Add 状态机在 `write-contract.ts`。
+- `src/evidence-store.ts`：同进程短期证据账本（`evidenceRef`、范围/内容版本/有效期/截断与原文判定）。
+- `src/feishu-client.ts`：仅负责 Feishu OpenAPI 出站调用与消息回应。
+- `src/index.ts`：DSH 工具 schema、运行时校验、渲染与装配。
 
 ### 检索证据与工作定向
 
@@ -50,7 +50,7 @@ MemoraX 联通能力的插件应调用这个宿主机接口，而不是复制飞
 
 ## 安装
 
-在 DSH Desktop 的 **插件 → 添加插件** 中安装本目录（含 `package.json`），或用 CLI：
+先在本目录运行 `npm install && npm run build`，再在 DSH Desktop 的 **插件 → 添加插件** 中安装本目录（含 `package.json`），或用 CLI：
 
 ```bash
 npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memorax-feishu-bridge
@@ -66,7 +66,7 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
 2. 计算 namespace：
 
    ```bash
-   node scripts/feishu-namespace.mjs oc_xxxxxxxx
+   node dist/scripts/feishu-namespace.js oc_xxxxxxxx
    # t4-feishugroup-<sha256 前 16 位十六进制>
    ```
 
@@ -130,7 +130,7 @@ npx @deepseek-ai/dsh plugin --profile <profile> add /absolute/path/to/dsh-memora
 
 ## 参与贡献
 
-欢迎提交 issue 和 pull request。提交前请先运行 `npm test`；issue 里请不要包含真实的
+欢迎提交 issue 和 pull request。提交前请先运行 `npm test`（会先编译 TypeScript）；issue 里请不要包含真实的
 API Key、chat id 或群聊内容。
 
 架构说明见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)，安全说明见 [SECURITY.md](SECURITY.md)，许可证见 [LICENSE](LICENSE)。

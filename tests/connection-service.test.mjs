@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createConnectionService } from '../src/connection-service.js'
+import { createConnectionService } from '../dist/src/connection-service.js'
 
 test('connection service binds and routes projects without touching unrelated bots', async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'feishu-bridge-service-'))

@@ -1,6 +1,5 @@
 # dependencies and build output
 node_modules/
-dist/
 coverage/
 
 # local secrets and deployment-specific bindings

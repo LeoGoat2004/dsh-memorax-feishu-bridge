@@ -7,7 +7,7 @@ export function createFeishuClient({ ctx, error }) {
   const connector = () => ctx.get('imConnector')
   let larkToken = { value: '', expiresAt: 0 }
 
-  async function jsonRequest(url, { method = 'GET', token, body } = {}) {
+async function jsonRequest(url, { method = 'GET', token, body }: any = {}) {
     let response
     try {
       response = await fetch(url, {
@@ -41,7 +41,7 @@ export function createFeishuClient({ ctx, error }) {
     return (data.data?.items || []).map(item => ({ id: item.chat_id, name: item.name || '未命名群聊', botId: bot.id }))
   }
 
-  async function acknowledge({ botId, messageId, emoji = 'OK' } = {}) {
+async function acknowledge({ botId, messageId, emoji = 'OK' }: any = {}) {
     if (!botId || !messageId) return false
     try {
       const bot = connector()?.get(botId)

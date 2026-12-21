@@ -67,7 +67,7 @@ export async function getAddStatus({
   taskId,
   signal,
   requestTimeoutMs = 60000,
-}) {
+}: any): Promise<any> {
   if (typeof taskId !== 'string' || taskId.trim() === '') throw new Error('缺少 Add task_id，结果未知，需要人工对账。')
   const raw = await memoryxRequest({
     baseUrl,
@@ -82,7 +82,7 @@ export async function getAddStatus({
     : raw
   const lastStatus = String(state?.status ?? 'unknown')
   if (lastStatus === 'success') {
-    const value = { status: 'saved', namespace, kind, task_id: taskId }
+    const value: any = { status: 'saved', namespace, kind, task_id: taskId }
     if (typeof state?.memory?.total === 'number') value.memory_count = state.memory.total
     return value
   }
@@ -106,7 +106,7 @@ export async function rememberProjectMemory({
   requestTimeoutMs = 60000,
   pollTimeoutMs = 45000,
   pollIntervalMs = 1500,
-}) {
+}: any) {
   const accepted = await startAddProjectMemory({
     baseUrl, apiKey, namespace, kind, content, signal, requestTimeoutMs,
   })
@@ -114,7 +114,7 @@ export async function rememberProjectMemory({
   const pollBudget = Number.isFinite(pollTimeoutMs) && pollTimeoutMs >= 0 ? pollTimeoutMs : 45000
   const pollEvery = Number.isFinite(pollIntervalMs) && pollIntervalMs > 0 ? pollIntervalMs : 1500
   const deadline = Date.now() + pollBudget
-  let lastStatus = accepted.last_status
+  let lastStatus: any = accepted.last_status
   while (Date.now() < deadline) {
     const waitMs = Math.max(250, Math.min(pollEvery, deadline - Date.now()))
     await delay(waitMs, signal)

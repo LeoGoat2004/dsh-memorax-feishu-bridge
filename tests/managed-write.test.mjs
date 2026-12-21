@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { apply } from '../src/index.js'
-import { teamNamespaceForChat } from '../src/feishu-session.js'
+import { apply } from '../dist/src/index.js'
+import { teamNamespaceForChat } from '../dist/src/feishu-session.js'
 
 const SCHEMA_KEYS = new Set([
   'type', 'oneOf', 'properties', 'required', 'additionalProperties', 'items',

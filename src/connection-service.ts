@@ -26,7 +26,7 @@ export function createConnectionService(ctx, {
   credentialPrefix = 'MEMORAX_BRIDGE_',
   managed = credentialPrefix === MANAGED_CREDENTIAL_PREFIX,
   resolveWorkFilter = null,
-} = {}) {
+}: any = {}) {
   if (!stateDir) throw new Error('连接服务需要 stateDir 保存项目到群的中立映射。')
   const config = normalizeConfig({ registryPath: path.join(homedir(), '.dsh', 'feishu-memorax-bindings.json'), ...overrides })
   const credentials = () => ctx.get('credentials')
@@ -46,12 +46,12 @@ export function createConnectionService(ctx, {
 
   async function projectChannel(projectId) {
     if (typeof projectId !== 'string' || !projectId) throw error('INVALID', '必须明确指定项目', 400)
-    const bindings = await readLocalBindings()
-    const channels = Object.values(bindings.channels || {}).filter(item => item?.projectId === projectId)
+    const bindings: any = await readLocalBindings()
+    const channels: any[] = Object.values(bindings.channels || {}).filter((item: any) => item?.projectId === projectId)
     if (!channels.length) throw error('INVALID', '当前项目尚未连接飞书群与 Memorax 项目', 400)
     if (channels.length > 1) throw error('SCOPE_CHANGED', '一个项目存在多个群绑定，首发隔离要求唯一群，请由管理员处理', 409)
-    const channel = channels[0]
-    let registry
+    const channel: any = channels[0]
+    let registry: any
     try { registry = await readBindingRegistry(config.registryPath) } catch (failure) {
       throw error('INVALID', failure?.message || '绑定注册表不可用', 400)
     }
@@ -84,17 +84,17 @@ export function createConnectionService(ctx, {
     let bound = []
     let allNamespaces = []
     try {
-      const raw = await bindingState.readRegistryForStatus()
+      const raw: any = await bindingState.readRegistryForStatus()
       if (raw) {
         allNamespaces = Object.keys(raw.bindings || {})
-        bound = Object.entries(raw.bindings || {})
+        bound = (Object.entries(raw.bindings || {}) as [string, any][])
           .filter(([, value]) => String(value.credentialRef || '').startsWith(credentialPrefix))
           .map(([namespace, value]) => ({ namespace, projectName: value.projectName || '' }))
       }
     } catch { /* Missing registry simply means not configured. */ }
     let configured = false
     if (credentials() && bound.length) {
-      const raw = await bindingState.readRegistryForStatus()
+      const raw: any = await bindingState.readRegistryForStatus()
       for (const [namespace] of Object.entries(raw?.bindings || {})) {
         const stored = raw.bindings[namespace]
         if (!String(stored.credentialRef || '').startsWith(credentialPrefix)) continue
@@ -109,8 +109,8 @@ export function createConnectionService(ctx, {
     evidenceProtocolVersion: SEARCH_EVIDENCE_VERSION,
     readLocalBindings,
     async forProject(projectId) {
-      const bindings = await readLocalBindings()
-      const channels = Object.values(bindings.channels || {}).filter(item => item?.projectId === projectId)
+      const bindings: any = await readLocalBindings()
+      const channels: any[] = Object.values(bindings.channels || {}).filter((item: any) => item?.projectId === projectId)
       if (channels.length > 1) throw error('SCOPE_CHANGED', '一个项目存在多个群绑定，请由管理员处理', 409)
       const channel = channels[0]
       return channel ? {
@@ -118,7 +118,7 @@ export function createConnectionService(ctx, {
         platform: channel.platform, managed: channel.managed === true,
       } : null
     },
-    async searchMemories(projectId, query, topK = 10, options = {}) {
+    async searchMemories(projectId, query, topK = 10, options: any = {}) {
       const { channel, key } = await projectChannel(projectId)
       const normalizedQuery = typeof query === 'string' ? query.trim() : ''
       if (!normalizedQuery) throw error('INVALID', 'query 不能为空', 400)
@@ -157,7 +157,7 @@ export function createConnectionService(ctx, {
         count: value.count, results: value.results, truncated: value.truncated,
       }
     },
-    async verifySearchEvidence(projectId, ids = [], options = {}) {
+    async verifySearchEvidence(projectId, ids = [], options: any = {}) {
       if (!Array.isArray(ids) || ids.length > 10) return []
       let project
       try { project = await projectChannel(projectId) } catch { return [] }
@@ -232,7 +232,7 @@ export function createConnectionService(ctx, {
       }
       return verified
     },
-    async addMemory(projectId, { content, kind = 'note' } = {}) {
+    async addMemory(projectId, { content, kind = 'note' }: any = {}) {
       const { channel, key } = await projectChannel(projectId)
       const value = await rememberProjectMemory({
         baseUrl: config.baseUrl, apiKey: key, namespace: channel.namespace, kind, content,
@@ -240,7 +240,7 @@ export function createConnectionService(ctx, {
       })
       return { status: value.status, taskId: value.task_id, kind: value.kind }
     },
-    async acknowledgeReceipt({ botId, messageId, emoji = 'OK' } = {}) {
+    async acknowledgeReceipt({ botId, messageId, emoji = 'OK' }: any = {}) {
       return feishu.acknowledge({ botId, messageId, emoji })
     },
     async status() {
@@ -294,8 +294,8 @@ export function createConnectionService(ctx, {
         }
         if (!bots.length) throw error('INVALID', '没有找到可绑定的飞书 Bot', 400)
         const namespace = config.namespacePrefix + createHash('sha256').update(chatId).digest('hex').slice(0, 16)
-        const registry = await readRegistryForWrite()
-        const local = await readBindingsForWrite()
+        const registry: any = await readRegistryForWrite()
+        const local: any = await readBindingsForWrite()
         const previous = registry.bindings[namespace]
         const previousChannel = local.channels[namespace]
         let migratingPrevious = false
@@ -304,7 +304,7 @@ export function createConnectionService(ctx, {
           if (issue) {
             // Only the old MGMN shape with one matching local stable channel
             // and namespace may be upgraded; name-only global matches are not.
-            const matchingLocal = Object.values(local.channels).filter(channel =>
+            const matchingLocal = (Object.values(local.channels as any) as any[]).filter(channel =>
               channel?.namespace === namespace && channel?.projectId === projectId && channel?.chatId === chatId)
             const legacyShape = String(previous.credentialRef || '').startsWith(credentialPrefix)
               && previous.projectId === previous.projectName
@@ -323,13 +323,13 @@ export function createConnectionService(ctx, {
         if (previousChannel && previousChannel.projectId !== projectId) {
           throw error('INVALID', '本地记录显示该群已绑定到另一个项目，未覆盖原绑定', 400)
         }
-        for (const [otherNamespace, other] of Object.entries(registry.bindings)) {
+        for (const [otherNamespace, other] of Object.entries(registry.bindings as any) as [string, any][]) {
           if (otherNamespace === namespace) continue
           if (other?.projectId === projectId || other?.managed?.projectId === projectId) {
             throw error('INVALID', '该项目已经连接到另一个飞书群，首发隔离要求一群一项目', 400)
           }
         }
-        for (const [otherNamespace, other] of Object.entries(local.channels)) {
+        for (const [otherNamespace, other] of Object.entries(local.channels as any) as [string, any][]) {
           if (otherNamespace !== namespace && other?.projectId === projectId) {
             throw error('INVALID', '本地记录显示该项目已经连接到另一个飞书群', 400)
           }

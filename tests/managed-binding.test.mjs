@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createConnectionService } from '../src/connection-service.js'
-import { searchProjectMemory } from '../src/memorax-client.js'
-import { teamNamespaceForChat } from '../src/feishu-session.js'
+import { createConnectionService } from '../dist/src/connection-service.js'
+import { searchProjectMemory } from '../dist/src/memorax-client.js'
+import { teamNamespaceForChat } from '../dist/src/feishu-session.js'
 
 function fixture(t, { failConnector = false } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'feishu-bridge-managed-binding-'))

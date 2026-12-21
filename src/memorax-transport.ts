@@ -12,7 +12,7 @@ export function errorDetail(value) {
 }
 
 export function delay(ms, signal) {
-  return new Promise((resolve, reject) => {
+  return new Promise<void>((resolve, reject) => {
     if (signal?.aborted) {
       reject(signal.reason instanceof Error ? signal.reason : new Error('MemoraX 操作已取消'))
       return
@@ -33,7 +33,7 @@ export function codedError(code, message, status = 502) {
   return Object.assign(new Error(message), { code, status })
 }
 
-export async function memoryxRequest({ baseUrl, apiKey, path, method = 'GET', body, signal, timeoutMs = 60000 }) {
+export async function memoryxRequest({ baseUrl, apiKey, path, method = 'GET', body, signal, timeoutMs = 60000 }: any) {
   const timeoutMsSafe = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 60000
   const timeoutSignal = AbortSignal.timeout(timeoutMsSafe)
   const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal

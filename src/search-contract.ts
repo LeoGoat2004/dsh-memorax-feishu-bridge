@@ -62,7 +62,7 @@ function normalizeWorkFilter(filter) {
   if (typeof filter !== 'object' || Array.isArray(filter)) throw new Error('工作检索过滤条件格式无效。')
   const sessionId = typeof filter.sessionId === 'string' ? filter.sessionId.trim() : ''
   if (!sessionId || sessionId.length > 255) throw new Error('工作检索过滤缺少合法的写入会话映射。')
-  const terms = [{ session_id: { eq: sessionId } }]
+  const terms: any[] = [{ session_id: { eq: sessionId } }]
   if (filter.createdAtGte !== undefined) {
     const stamp = typeof filter.createdAtGte === 'string' ? filter.createdAtGte.trim() : ''
     if (!stamp || Number.isNaN(Date.parse(stamp))) throw new Error('工作检索的起始时间格式无效。')
@@ -92,7 +92,7 @@ export async function searchProjectMemory({
   maxItemChars = MAX_RESULT_CHARS,
   maxRoundChars = MAX_ROUND_CHARS,
   evidenceContext = {},
-}) {
+}: any) {
   const normalizedQuery = typeof query === 'string' ? query.trim() : ''
   if (normalizedQuery === '' || normalizedQuery.length > 1024) throw new Error('query 去除首尾空白后需为 1–1024 个字符。')
   const k = topK === undefined ? 4 : topK
@@ -101,7 +101,7 @@ export async function searchProjectMemory({
   if (!SEARCH_VIEWS.includes(requestedView)) throw new Error(`不支持的检索视图：${String(requestedView)}。`)
   const filters = normalizeWorkFilter(options?.workFilter ?? workFilter)
   if (filters && options?.rawFilters !== undefined) throw new Error('不接受调用方直接提供的原始过滤条件。')
-  const body = {
+  const body: any = {
     user_id: namespace,
     query: normalizedQuery,
     mode: 'fast',
@@ -151,7 +151,7 @@ export async function searchProjectMemory({
     const local = truncateText(sourceText, Math.min(itemLimit, Math.max(0, remaining)))
     remaining = Math.max(0, remaining - chars(local.text).length)
     if (local.truncated) roundTruncated = true
-    const result = { projection, rawMissing: rawMissingFlag(item, data), truncated: local.truncated }
+    const result: any = { projection, rawMissing: rawMissingFlag(item, data), truncated: local.truncated }
     if (typeof item.id === 'string' && item.id) result.id = item.id
     result.memory = local.text
     if (typeof item.score === 'number') result.score = item.score

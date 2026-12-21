@@ -98,7 +98,7 @@ function issue({
   return results
 }
 
-export function rememberSharedEvidence(namespace, value, context = {}) {
+export function rememberSharedEvidence(namespace, value, context: any = {}) {
   return issue({
     projectId: context.projectId ?? null,
     namespace,
@@ -122,12 +122,15 @@ function verdict(entry) {
 }
 
 export class SearchEvidenceStore {
-  constructor({ ttlMs = EVIDENCE_TTL_MS, maxPerProject = EVIDENCE_MAX_PER_PROJECT } = {}) {
+  ttlMs: number
+  maxPerProject: number
+
+  constructor({ ttlMs = EVIDENCE_TTL_MS, maxPerProject = EVIDENCE_MAX_PER_PROJECT }: any = {}) {
     this.ttlMs = ttlMs
     this.maxPerProject = maxPerProject
   }
 
-  record(projectId, value, { scopeKey = null, workFilter = null } = {}) {
+  record(projectId, value, { scopeKey = null, workFilter = null }: any = {}) {
     issue({
       projectId,
       namespace: value.namespace ?? null,

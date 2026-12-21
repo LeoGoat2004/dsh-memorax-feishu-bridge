@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { searchProjectMemory } from '../src/memorax-client.js'
+import { searchProjectMemory } from '../dist/src/memorax-client.js'
 
 function mockFetch(t, responder) {
   const original = globalThis.fetch
