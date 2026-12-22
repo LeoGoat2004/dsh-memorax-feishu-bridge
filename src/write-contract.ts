@@ -65,6 +65,7 @@ export async function getAddStatus({
   namespace,
   kind,
   taskId,
+  reportFailure = false,
   signal,
   requestTimeoutMs = 60000,
 }: any): Promise<any> {
@@ -87,6 +88,7 @@ export async function getAddStatus({
     return value
   }
   if (lastStatus === 'failed') {
+    if (reportFailure) return { status: 'failed' }
     throw codedError('UNAVAILABLE', `MemoraX 写入失败（task_id ${taskId}）：${errorDetail(state?.error) || '未提供错误原因'}`, 502)
   }
   return { status: 'processing', namespace, kind, task_id: taskId, last_status: lastStatus }

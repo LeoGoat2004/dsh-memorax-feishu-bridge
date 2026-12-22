@@ -11,15 +11,3 @@ export function teamNamespaceForChat(chatId: any, prefix = 't4-feishugroup-') {
   const digest = createHash('sha256').update(chatId.trim()).digest('hex').slice(0, 16)
   return `${prefix}${digest}`
 }
-
-/**
- * Whether an IM host chat is a Feishu / Lark group (including topic groups).
- * The chat object is the one carried by ImMessage.chat or returned by
- * ctx.im.chat(key): { key, bot, ref: { id, type }, source }.
- */
-export function isFeishuGroupChat(chat: any) {
-  return Boolean(chat)
-    && typeof chat.bot === 'string'
-    && chat.bot.startsWith('lark:')
-    && (chat.ref?.type === 'group' || chat.ref?.type === 'topic')
-}

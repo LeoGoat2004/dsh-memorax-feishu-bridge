@@ -7,11 +7,10 @@ import {
   MANAGED_PROTOCOL_VERSION, MANAGED_CREDENTIAL_PREFIX,
 } from './binding-registry.js'
 import {
-  searchProjectMemory, rememberProjectMemory, SEARCH_VIEWS,
+  searchProjectMemory, rememberProjectMemory, startAddProjectMemory, getAddStatus, SEARCH_VIEWS,
 } from './memorax-client.js'
 import { SEARCH_EVIDENCE_VERSION, SearchEvidenceStore } from './evidence-store.js'
 import { createBindingState } from './binding-state.js'
-import { createFeishuClient } from './feishu-client.js'
 
 /**
  * Host-facing capability of the Feishu↔Memorax bridge. It owns transport,
@@ -30,11 +29,10 @@ export function createConnectionService(ctx: any, {
   if (!stateDir) throw new Error('连接服务需要 stateDir 保存项目到群的中立映射。')
   const config = normalizeConfig({ registryPath: path.join(homedir(), '.dsh', 'feishu-memorax-bindings.json'), ...overrides })
   const credentials = () => ctx.get('credentials')
-  const connector = () => ctx.get('imConnector')
+  const channelService = () => ctx.get('dshIm')
   const error = (code: any, message: any, status = 400) => Object.assign(new Error(message), { code, status })
   const evidenceStore = new SearchEvidenceStore()
   const bindingState = createBindingState({ stateDir, registryPath: config.registryPath, error })
-  const feishu = createFeishuClient({ ctx, error })
   const { readLocalBindings, readBindingsForWrite, readRegistryForWrite } = bindingState
   let bindChain = Promise.resolve()
 
@@ -104,10 +102,46 @@ export function createConnectionService(ctx: any, {
     return { baseUrl: config.baseUrl, configured, bound, allNamespaces }
   }
 
+  async function unbindProject(projectId: any) {
+    return withBindLock(async () => {
+      if (typeof projectId !== 'string' || !projectId) throw error('INVALID', '必须明确指定要解绑的项目', 400)
+      const registry: any = await readRegistryForWrite()
+      const local: any = await readBindingsForWrite()
+      const namespaces = new Set<string>()
+      for (const [namespace, binding] of Object.entries(registry.bindings || {}) as [string, any][]) {
+        if (binding?.projectId === projectId || binding?.managed?.projectId === projectId) namespaces.add(namespace)
+      }
+      for (const [namespace, channel] of Object.entries(local.channels || {}) as [string, any][]) {
+        if (channel?.projectId === projectId) namespaces.add(namespace)
+      }
+      if (!namespaces.size) return { ok: true, removed: 0 }
+      const removedRefs: string[] = []
+      for (const namespace of namespaces) {
+        const ref = registry.bindings?.[namespace]?.credentialRef
+        if (typeof ref === 'string' && ref) removedRefs.push(ref)
+        delete registry.bindings?.[namespace]
+        delete local.channels?.[namespace]
+      }
+      await bindingState.writeRegistry({ ...registry, version: 1, bindings: registry.bindings || {} })
+      await bindingState.writeLocal({ ...local, version: 1, channels: local.channels || {} })
+      // Only the bridge-owned credentials are removed. A pre-existing external
+      // bridge credential is left untouched because its owner may still use it.
+      for (const ref of new Set(removedRefs)) {
+        if (!ref.startsWith(credentialPrefix)) continue
+        const stillUsed = Object.values(registry.bindings || {}).some((binding: any) => binding?.credentialRef === ref)
+        if (!stillUsed) {
+          try { await credentials()?.unset?.(ref) } catch { /* binding is already gone; credential cleanup is best effort */ }
+        }
+      }
+      return { ok: true, removed: namespaces.size }
+    })
+  }
+
   return {
     protocolVersion: MANAGED_PROTOCOL_VERSION,
     evidenceProtocolVersion: SEARCH_EVIDENCE_VERSION,
     readLocalBindings,
+    unbindProject,
     async forProject(projectId: any) {
       const bindings: any = await readLocalBindings()
       const channels: any[] = Object.values(bindings.channels || {}).filter((item: any) => item?.projectId === projectId)
@@ -232,6 +266,24 @@ export function createConnectionService(ctx: any, {
       }
       return verified
     },
+    // The owner approval flow persists the task handle before polling. Never retry Add here.
+    async startMemory(projectId: string, content: string, expectedNamespace: string) {
+      const { channel, key } = await projectChannel(projectId)
+      if (!expectedNamespace || channel.namespace !== expectedNamespace) throw error('SCOPE_CHANGED', '项目绑定已变化', 409)
+      const value = await startAddProjectMemory({
+        baseUrl: config.baseUrl, apiKey: key, namespace: channel.namespace, kind: 'note', content, requestTimeoutMs: 30000,
+      })
+      return { status: value.status, taskId: value.task_id }
+    },
+    async memoryStatus(projectId: string, taskId: string, expectedNamespace: string) {
+      const { channel, key } = await projectChannel(projectId)
+      if (!expectedNamespace || channel.namespace !== expectedNamespace) throw error('SCOPE_CHANGED', '项目绑定已变化', 409)
+      const value = await getAddStatus({
+        baseUrl: config.baseUrl, apiKey: key, namespace: channel.namespace, kind: 'note', taskId,
+        requestTimeoutMs: 15000, reportFailure: true,
+      })
+      return { status: value.status }
+    },
     async addMemory(projectId: any, { content, kind = 'note' }: any = {}) {
       const { channel, key } = await projectChannel(projectId)
       const value = await rememberProjectMemory({
@@ -240,48 +292,28 @@ export function createConnectionService(ctx: any, {
       })
       return { status: value.status, taskId: value.task_id, kind: value.kind }
     },
-    async acknowledgeReceipt({ botId, messageId, emoji = 'OK' }: any = {}) {
-      return feishu.acknowledge({ botId, messageId, emoji })
-    },
     async status(): Promise<any> {
-      if (!connector()) return { messagingAvailable: false, bots: [], groups: [], memorax: await memoraxStatus() }
-      const bots = []
-      const groups: any[] = []
-      for (const bot of connector().list()) {
-        let state = 'unknown'
-        try { state = connector().state(bot.id)?.kind || 'unknown' } catch { /* Keep status unknown. */ }
-        bots.push({
-          id: bot.id, label: bot.label, platform: bot.platform, state, enabled: bot.enabled,
-          allowedChats: bot.access?.chats?.length || 0, managed: !!isManagedBot(bot),
-        })
-        if (!isManagedBot(bot)) continue
-        try {
-          for (const chat of await feishu.chats(bot)) {
-            if (!groups.some(item => item.id === chat.id)) groups.push(chat)
-          }
-        } catch { /* An unreadable platform application is reported as no groups, never as success. */ }
-      }
       const memorax = await memoraxStatus()
-      for (const group of groups) {
-        group.namespace = config.namespacePrefix + createHash('sha256').update(group.id).digest('hex').slice(0, 16)
-        group.alreadyBound = memorax.allNamespaces.includes(group.namespace)
-      }
       const local = await readLocalBindings()
       return {
-        messagingAvailable: true, bots, groups, memorax,
-        channels: (Object.values(local.channels || {}) as any[]).map(({ projectId, projectName, chatName, platform, managed: isManaged }) => ({
-          projectId, projectName, chatName, platform, managed: isManaged === true,
+        messagingAvailable: Boolean(channelService()),
+        bots: [], groups: [], memorax,
+        channels: (Object.values(local.channels || {}) as any[]).map(({ projectId, projectName, chatName, platform, chatId, managed: isManaged }) => ({
+          projectId, projectName, chatName, platform, chatId, managed: isManaged === true,
         })),
       }
     },
     async bind({
-      apiKey, projectName = '', projectRef = null, chatId, chatName, botIds, projectId,
+      apiKey, projectName = '', projectRef = null, chatId, chatName, botIds, projectId, replaceExisting = false,
     }: any): Promise<any> {
       return withBindLock(async () => {
-        if (!connector()) throw error('UNAVAILABLE', 'DSH 消息渠道未启用', 503)
+        const directory = channelService()
+        if (!directory || typeof directory.listBots !== 'function') throw error('UNAVAILABLE', 'DSH 渠道插件未启用', 503)
         if (!chatId || typeof chatId !== 'string') throw error('INVALID', '请选择一个飞书群', 400)
         if (!projectId || typeof projectId !== 'string') throw error('INVALID', '必须指定要连接的项目', 400)
-        const available = connector().list().filter((bot: any) => bot?.platform === 'lark' && isManagedBot(bot))
+        const listed = await directory.listBots() || []
+        const available = listed.filter((bot: any) => (bot?.channel || bot?.platform) === 'feishu')
+          .map((bot: any) => ({ id: String(bot.botId || bot.id), label: bot.label || String(bot.botId || bot.id) }))
         let bots
         if (Array.isArray(botIds)) {
           const requested = [...new Set(botIds)]
@@ -311,17 +343,17 @@ export function createConnectionService(ctx: any, {
               && previousChannel?.projectName === previous.projectName
               && previousChannel?.projectId === projectId
             if (legacyShape && matchingLocal.length === 1) migratingPrevious = true
-            else throw error('SCOPE_CHANGED', issue, 409)
+            else if (replaceExisting !== true) throw error('SCOPE_CHANGED', issue, 409)
           }
           if (!migratingPrevious && previous.projectId !== projectId) {
-            throw error('INVALID', '该群已绑定到另一个 Memorax 项目，未覆盖原绑定', 400)
+            if (replaceExisting !== true) throw error('ALREADY_BOUND', '该群已绑定到另一个 Memorax 项目，需要确认后才能覆盖', 409)
           }
-          if (!String(previous.credentialRef || '').startsWith(credentialPrefix)) {
-            throw error('INVALID', '该群已绑定到另一个 Memorax 项目，未覆盖原绑定', 400)
+          if (!String(previous.credentialRef || '').startsWith(credentialPrefix) && replaceExisting !== true) {
+            throw error('ALREADY_BOUND', '该群已有旧版 Memorax 绑定，需要确认后才能覆盖', 409)
           }
         }
         if (previousChannel && previousChannel.projectId !== projectId) {
-          throw error('INVALID', '本地记录显示该群已绑定到另一个项目，未覆盖原绑定', 400)
+          if (replaceExisting !== true) throw error('ALREADY_BOUND', '本地记录显示该群已绑定到另一个项目，需要确认后才能覆盖', 409)
         }
         for (const [otherNamespace, other] of Object.entries(registry.bindings as any) as [string, any][]) {
           if (otherNamespace === namespace) continue
@@ -334,7 +366,9 @@ export function createConnectionService(ctx: any, {
             throw error('INVALID', '本地记录显示该项目已经连接到另一个飞书群', 400)
           }
         }
-        const credentialRef = previous?.credentialRef || `${credentialPrefix}${namespace.slice(-16).toUpperCase()}`
+        const reusableRef = previous && String(previous.credentialRef || '').startsWith(credentialPrefix)
+          ? previous.credentialRef : null
+        const credentialRef = reusableRef || `${credentialPrefix}${namespace.slice(-16).toUpperCase()}`
         if (!credentials()) throw error('UNAVAILABLE', 'DSH 凭据服务未启用', 503)
         const key = typeof apiKey === 'string' ? apiKey.trim() : ''
         const existing = await credentials().describe(credentialRef).catch(() => null)
@@ -368,11 +402,6 @@ export function createConnectionService(ctx: any, {
             },
           }
           await bindingState.writeRegistry(updatedRegistry)
-          step = 'connector'
-          for (const bot of bots) {
-            const chats = [...new Set([...(bot.access?.chats || []), chatId])]
-            await connector().update(bot.id, { access: { ...bot.access, chats } })
-          }
           step = 'local'
           const updatedLocal = {
             ...local,
