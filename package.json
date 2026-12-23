@@ -1,8 +1,8 @@
 {
   "name": "@memorax-hackathon/dsh-memorax-feishu-bridge",
-  "version": "0.4.8",
+  "version": "0.5.0",
   "type": "module",
-  "description": "Feishu channel bridge for MGMN: binds a dsh-im Feishu group to one Memorax project.",
+  "description": "Neutral Feishu channel bridge for Memorax: own bindings, scoped search evidence and approved writes.",
   "license": "MIT",
   "repository": {
     "type": "git",

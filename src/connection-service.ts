@@ -1,39 +1,29 @@
-import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { homedir } from 'node:os'
 import { normalizeConfig } from './config.js'
-import {
-  readBindingRegistry, bindingLooksManaged, managedBindingIssue,
-  MANAGED_PROTOCOL_VERSION, MANAGED_CREDENTIAL_PREFIX,
-} from './binding-registry.js'
+import { createBindingStore, type StoredBinding } from './binding-store.js'
 import {
   searchProjectMemory, rememberProjectMemory, startAddProjectMemory, getAddStatus, SEARCH_VIEWS,
 } from './memorax-client.js'
-import { SEARCH_EVIDENCE_VERSION, SearchEvidenceStore } from './evidence-store.js'
-import { createBindingState } from './binding-state.js'
+import { SearchEvidenceStore } from './evidence-store.js'
 
 /**
- * Host-facing capability of the Feishu↔Memorax bridge. It owns transport,
- * binding, credentials, scoped search evidence and message acknowledgements.
- * Callers provide an opaque projectId; this module knows nothing about roles,
- * notes, graphs or workflows.
+ * Neutral Feishu ↔ Memorax connection module.
+ *
+ * It owns group bindings, credential references, scoped search evidence and
+ * approved writes. It knows nothing about host project/model concepts:
+ * callers provide an opaque bindingId and their own labels.
  */
 export function createConnectionService(ctx: any, {
-  stateDir,
   config: overrides = {},
-  isManagedBot = () => false,
+  registryPath = undefined,
   credentialPrefix = 'MEMORAX_BRIDGE_',
-  managed = credentialPrefix === MANAGED_CREDENTIAL_PREFIX,
-  resolveWorkFilter = null,
 }: any = {}) {
-  if (!stateDir) throw new Error('连接服务需要 stateDir 保存项目到群的中立映射。')
-  const config = normalizeConfig({ registryPath: path.join(homedir(), '.dsh', 'feishu-memorax-bindings.json'), ...overrides })
+  const config = normalizeConfig({ ...overrides, ...(registryPath ? { registryPath } : {}) })
   const credentials = () => ctx.get('credentials')
   const channelService = () => ctx.get('dshIm')
   const error = (code: any, message: any, status = 400) => Object.assign(new Error(message), { code, status })
+  const store = createBindingStore(config.registryPath, error)
   const evidenceStore = new SearchEvidenceStore()
-  const bindingState = createBindingState({ stateDir, registryPath: config.registryPath, error })
-  const { readLocalBindings, readBindingsForWrite, readRegistryForWrite } = bindingState
   let bindChain = Promise.resolve()
 
   function withBindLock(operation: any) {
@@ -42,118 +32,81 @@ export function createConnectionService(ctx: any, {
     return next
   }
 
-  async function projectChannel(projectId: any) {
-    if (typeof projectId !== 'string' || !projectId) throw error('INVALID', '必须明确指定项目', 400)
-    const bindings: any = await readLocalBindings()
-    const channels: any[] = Object.values(bindings.channels || {}).filter((item: any) => item?.projectId === projectId)
-    if (!channels.length) throw error('INVALID', '当前项目尚未连接飞书群与 Memorax 项目', 400)
-    if (channels.length > 1) throw error('SCOPE_CHANGED', '一个项目存在多个群绑定，首发隔离要求唯一群，请由管理员处理', 409)
-    const channel: any = channels[0]
-    let registry: any
-    try { registry = await readBindingRegistry(config.registryPath) } catch (failure: any) {
-      throw error('INVALID', failure?.message || '绑定注册表不可用', 400)
-    }
-    const binding = registry.bindings?.[channel.namespace]
-    if (!binding || typeof binding !== 'object'
-      || typeof binding.credentialRef !== 'string' || !binding.credentialRef.trim()
-      || typeof binding.projectId !== 'string' || !binding.projectId.trim()) {
-      throw error('INVALID', '群绑定登记不完整，已拒绝读写', 400)
-    }
-    const issue = managedBindingIssue(binding, config)
-    if (issue) throw error('SCOPE_CHANGED', issue, 409)
-    const isManaged = Boolean(bindingLooksManaged(binding))
-    if (isManaged && binding.projectId !== projectId) {
-      throw error('SCOPE_CHANGED', '受管群的注册表项目 ID 与本地项目不一致，已停止该域操作', 409)
-    }
-    if (isManaged && channel.managed !== true) {
-      throw error('SCOPE_CHANGED', '受管群的项目映射缺少受管标记，已停止该域操作', 409)
-    }
-    const credentialRef = binding.credentialRef.trim()
-    if (isManaged && !credentialRef.startsWith(credentialPrefix)) {
-      throw error('SCOPE_CHANGED', '受管群的凭据引用前缀与本实例不一致，已停止该域操作', 409)
-    }
+  async function resolveKey(binding: StoredBinding) {
+    const credentialsService = credentials()
+    if (!credentialsService) throw error('UNAVAILABLE', 'DSH 凭据服务未启用', 503)
     let key
-    try { key = (await credentials()?.resolve(credentialRef))?.value } catch { key = undefined }
-    if (!key) throw error('INVALID', '项目尚未连接，请在设置中填写访问密钥', 400)
-    return { channel, binding, key, credentialRef, isManaged }
+    try { key = (await credentialsService.resolve(binding.credentialRef))?.value } catch { key = undefined }
+    if (!key) throw error('INVALID', '群绑定尚未配置 Memorax 访问凭据', 400)
+    return key
+  }
+
+  async function bindingForCall(bindingId: any) {
+    if (typeof bindingId !== 'string' || !bindingId.trim()) throw error('INVALID', '必须提供绑定 ID', 400)
+    const doc = await store.read()
+    const binding = doc.bindings[bindingId]
+    if (!binding) throw error('INVALID', '当前绑定尚未连接飞书群与 Memorax 记忆域', 400)
+    return { binding, key: await resolveKey(binding) }
+  }
+
+  async function listBindings(): Promise<StoredBinding[]> {
+    const doc = await store.read()
+    return Object.values(doc.bindings)
+  }
+
+  async function bindingForChat(chatId: any): Promise<StoredBinding | null> {
+    const doc = await store.read()
+    return Object.values(doc.bindings).find(binding => binding.chatId === chatId) || null
   }
 
   async function memoraxStatus() {
-    let bound: any[] = []
-    let allNamespaces: any[] = []
-    try {
-      const raw: any = await bindingState.readRegistryForStatus()
-      if (raw) {
-        allNamespaces = Object.keys(raw.bindings || {})
-        bound = (Object.entries(raw.bindings || {}) as [string, any][])
-          .filter(([, value]) => String(value.credentialRef || '').startsWith(credentialPrefix))
-          .map(([namespace, value]) => ({ namespace, projectName: value.projectName || '' }))
-      }
-    } catch { /* Missing registry simply means not configured. */ }
+    const bindings = await listBindings()
     let configured = false
-    if (credentials() && bound.length) {
-      const raw: any = await bindingState.readRegistryForStatus()
-      for (const [namespace] of Object.entries(raw?.bindings || {})) {
-        const stored = raw.bindings[namespace]
-        if (!String(stored.credentialRef || '').startsWith(credentialPrefix)) continue
-        if ((await credentials().describe(stored.credentialRef).catch(() => null))?.configured) configured = true
-      }
-    }
-    return { baseUrl: config.baseUrl, configured, bound, allNamespaces }
-  }
-
-  async function unbindProject(projectId: any) {
-    return withBindLock(async () => {
-      if (typeof projectId !== 'string' || !projectId) throw error('INVALID', '必须明确指定要解绑的项目', 400)
-      const registry: any = await readRegistryForWrite()
-      const local: any = await readBindingsForWrite()
-      const namespaces = new Set<string>()
-      for (const [namespace, binding] of Object.entries(registry.bindings || {}) as [string, any][]) {
-        if (binding?.projectId === projectId || binding?.managed?.projectId === projectId) namespaces.add(namespace)
-      }
-      for (const [namespace, channel] of Object.entries(local.channels || {}) as [string, any][]) {
-        if (channel?.projectId === projectId) namespaces.add(namespace)
-      }
-      if (!namespaces.size) return { ok: true, removed: 0 }
-      const removedRefs: string[] = []
-      for (const namespace of namespaces) {
-        const ref = registry.bindings?.[namespace]?.credentialRef
-        if (typeof ref === 'string' && ref) removedRefs.push(ref)
-        delete registry.bindings?.[namespace]
-        delete local.channels?.[namespace]
-      }
-      await bindingState.writeRegistry({ ...registry, version: 1, bindings: registry.bindings || {} })
-      await bindingState.writeLocal({ ...local, version: 1, channels: local.channels || {} })
-      // Only the bridge-owned credentials are removed. A pre-existing external
-      // bridge credential is left untouched because its owner may still use it.
-      for (const ref of new Set(removedRefs)) {
-        if (!ref.startsWith(credentialPrefix)) continue
-        const stillUsed = Object.values(registry.bindings || {}).some((binding: any) => binding?.credentialRef === ref)
-        if (!stillUsed) {
-          try { await credentials()?.unset?.(ref) } catch { /* binding is already gone; credential cleanup is best effort */ }
+    if (credentials() && bindings.length) {
+      for (const binding of bindings) {
+        if ((await credentials().describe(binding.credentialRef).catch(() => null))?.configured) {
+          configured = true
+          break
         }
       }
-      return { ok: true, removed: namespaces.size }
+    }
+    return {
+      baseUrl: config.baseUrl,
+      configured,
+      bound: bindings.map(({ bindingId, namespace, label }) => ({ bindingId, namespace, label })),
+      allNamespaces: bindings.map(binding => binding.namespace),
+    }
+  }
+
+  async function unbind(bindingId: any) {
+    return withBindLock(async () => {
+      if (typeof bindingId !== 'string' || !bindingId) throw error('INVALID', '必须明确指定要解绑的绑定', 400)
+      const doc = await store.read()
+      const binding = doc.bindings[bindingId]
+      if (!binding) return { ok: true, removed: 0 }
+      const remaining = { ...doc.bindings }
+      delete remaining[bindingId]
+      await store.write({ ...doc, bindings: remaining })
+      // A host-supplied credential reference may be shared with another
+      // application. Only remove a credential this bridge generated/manages.
+      if (binding.credentialRef.startsWith(credentialPrefix)) {
+        const stillUsed = Object.values(remaining).some(other => other.credentialRef === binding.credentialRef)
+        if (!stillUsed) {
+          try { await credentials()?.unset?.(binding.credentialRef) } catch { /* binding is gone; cleanup is best effort */ }
+        }
+      }
+      return { ok: true, removed: 1 }
     })
   }
 
   return {
-    protocolVersion: MANAGED_PROTOCOL_VERSION,
-    evidenceProtocolVersion: SEARCH_EVIDENCE_VERSION,
-    readLocalBindings,
-    unbindProject,
-    async forProject(projectId: any) {
-      const bindings: any = await readLocalBindings()
-      const channels: any[] = Object.values(bindings.channels || {}).filter((item: any) => item?.projectId === projectId)
-      if (channels.length > 1) throw error('SCOPE_CHANGED', '一个项目存在多个群绑定，请由管理员处理', 409)
-      const channel = channels[0]
-      return channel ? {
-        namespace: channel.namespace, chatName: channel.chatName,
-        platform: channel.platform, managed: channel.managed === true,
-      } : null
-    },
-    async searchMemories(projectId: any, query: any, topK = 10, options: any = {}) {
-      const { channel, key } = await projectChannel(projectId)
+    listBindings,
+    bindingForChat,
+    getBinding: async (bindingId: any) => (await store.read()).bindings[bindingId] || null,
+    unbind,
+
+    async searchMemories(bindingId: any, query: any, topK = 10, options: any = {}) {
+      const { binding, key } = await bindingForCall(bindingId)
       const normalizedQuery = typeof query === 'string' ? query.trim() : ''
       if (!normalizedQuery) throw error('INVALID', 'query 不能为空', 400)
       if (normalizedQuery.length > 1024) throw error('INVALID', 'query 最多 1024 个字符', 400)
@@ -162,45 +115,29 @@ export function createConnectionService(ctx: any, {
       if (!SEARCH_VIEWS.includes(view)) throw error('INVALID', '不支持的检索视图', 400)
       const scopeKey = typeof options?.scopeKey === 'string' && options.scopeKey.trim()
         ? options.scopeKey.trim() : null
-      let workFilter
-      if (options?.workRef !== undefined) {
-        const workRef = typeof options.workRef === 'string' ? options.workRef.trim() : ''
-        if (!workRef) throw error('INVALID', 'workRef 必须是非空引用', 400)
-        if (typeof resolveWorkFilter !== 'function') {
-          throw error('INVALID', '当前宿主没有可用的工作写入会话映射，不能定向核对；请改用普通检索。', 400)
-        }
-        let mapped
-        try { mapped = await resolveWorkFilter(projectId, workRef) } catch (failure: any) {
-          throw error(failure?.code || 'UNAVAILABLE', failure?.message || '工作引用核对失败', failure?.status || 502)
-        }
-        if (!mapped || typeof mapped.sessionId !== 'string' || !mapped.sessionId.trim()) {
-          throw error('INVALID', '该工作没有可核对的提交会话映射，不能把宽查询当成定向结果；请改用普通检索。', 400)
-        }
-        workFilter = {
-          sessionId: mapped.sessionId,
-          ...(mapped.createdAtGte ? { createdAtGte: mapped.createdAtGte } : {}),
-        }
-      }
+      const filter = options?.filter ?? undefined
       const value = await searchProjectMemory({
-        baseUrl: config.baseUrl, apiKey: key, namespace: channel.namespace,
-        query: normalizedQuery, topK, view, workFilter, timeoutMs: 25000,
-        evidenceContext: { projectId, scopeKey, workFilter },
+        baseUrl: config.baseUrl, apiKey: key, namespace: binding.namespace,
+        query: normalizedQuery, topK, view, filter, timeoutMs: 25000,
+        evidenceContext: { bindingId, scopeKey, filter },
       })
       return {
         query: value.query, requestedView: value.requestedView,
         count: value.count, results: value.results, truncated: value.truncated,
       }
     },
-    async verifySearchEvidence(projectId: any, ids: any[] = [], options: any = {}): Promise<any[]> {
+
+    async verifySearchEvidence(bindingId: any, ids: any[] = [], options: any = {}): Promise<any[]> {
       if (!Array.isArray(ids) || ids.length > 10) return []
-      let project
-      try { project = await projectChannel(projectId) } catch { return [] }
-      const namespace = project.channel.namespace
+      let resolved
+      try { resolved = await bindingForCall(bindingId) } catch { return [] }
+      const { binding, key } = resolved
+      const namespace = binding.namespace
       const scopeKey = typeof options?.scopeKey === 'string' ? options.scopeKey.trim() : ''
       const verified: any[] = []
       for (const locator of ids) {
         if (typeof locator !== 'string' || !locator) continue
-        const lookup = evidenceStore.lookup(projectId, namespace, locator, { scopeKey })
+        const lookup = evidenceStore.lookup(bindingId, namespace, locator, { scopeKey })
         if (lookup.status === 'scope_mismatch' || lookup.status === 'unknown_source') {
           verified.push({
             id: lookup.entry?.memoryId || locator, verified: false, status: lookup.status,
@@ -209,21 +146,21 @@ export function createConnectionService(ctx: any, {
           })
           continue
         }
-        const previous = lookup.entry || null
+        const previous: any = lookup.entry || null
         if (!previous || typeof previous.query !== 'string' || !previous.query) {
           verified.push({ id: previous?.memoryId || locator, verified: false, status: 'not_found', reason: '没有可回查的同域检索证据' })
           continue
         }
         // A hit is only a lead. Re-read inside the same bound domain and use
-        // the server's current content; never trust the local cached value.
+        // server-current content; never trust a local cached value.
         try {
           const fresh = await searchProjectMemory({
-            baseUrl: config.baseUrl, apiKey: project.key, namespace,
+            baseUrl: config.baseUrl, apiKey: key, namespace,
             query: previous.query, topK: 10, view: 'prefer_raw',
-            workFilter: previous.workFilter || undefined, timeoutMs: 25000,
+            filter: previous.filter || undefined, timeoutMs: 25000,
             evidenceContext: {
-              projectId, scopeKey, workFilter: previous.workFilter,
-              ttlMs: evidenceStore.ttlMs, maxPerProject: evidenceStore.maxPerProject,
+              bindingId, scopeKey, filter: previous.filter,
+              ttlMs: evidenceStore.ttlMs, maxPerBinding: evidenceStore.maxPerBinding,
             },
           })
           const item = fresh.results.find((candidate: any) => candidate.id === previous.memoryId)
@@ -231,7 +168,7 @@ export function createConnectionService(ctx: any, {
             verified.push({ id: previous.memoryId, verified: false, status: 'not_found', reason: '同域回查未找到该记忆，不能确认原缓存' })
             continue
           }
-          const freshLookup = evidenceStore.lookup(projectId, namespace, item.evidenceRef, { scopeKey })
+          const freshLookup = evidenceStore.lookup(bindingId, namespace, item.evidenceRef, { scopeKey })
           if (freshLookup.status !== 'verified') {
             verified.push({
               id: previous.memoryId, evidenceRef: item.evidenceRef, verified: false,
@@ -266,51 +203,57 @@ export function createConnectionService(ctx: any, {
       }
       return verified
     },
-    // The owner approval flow persists the task handle before polling. Never retry Add here.
-    async startMemory(projectId: string, content: string, expectedNamespace: string) {
-      const { channel, key } = await projectChannel(projectId)
-      if (!expectedNamespace || channel.namespace !== expectedNamespace) throw error('SCOPE_CHANGED', '项目绑定已变化', 409)
+
+    // The caller persists the task handle before polling. Never retry Add here.
+    async startMemory(bindingId: string, content: string, expectedNamespace: string) {
+      const { binding, key } = await bindingForCall(bindingId)
+      if (!expectedNamespace || binding.namespace !== expectedNamespace) throw error('SCOPE_CHANGED', '群绑定已变化', 409)
       const value = await startAddProjectMemory({
-        baseUrl: config.baseUrl, apiKey: key, namespace: channel.namespace, kind: 'note', content, requestTimeoutMs: 30000,
+        baseUrl: config.baseUrl, apiKey: key, namespace: binding.namespace, kind: 'note', content, requestTimeoutMs: 30000,
       })
       return { status: value.status, taskId: value.task_id }
     },
-    async memoryStatus(projectId: string, taskId: string, expectedNamespace: string) {
-      const { channel, key } = await projectChannel(projectId)
-      if (!expectedNamespace || channel.namespace !== expectedNamespace) throw error('SCOPE_CHANGED', '项目绑定已变化', 409)
+
+    async memoryStatus(bindingId: string, taskId: string, expectedNamespace: string) {
+      const { binding, key } = await bindingForCall(bindingId)
+      if (!expectedNamespace || binding.namespace !== expectedNamespace) throw error('SCOPE_CHANGED', '群绑定已变化', 409)
       const value = await getAddStatus({
-        baseUrl: config.baseUrl, apiKey: key, namespace: channel.namespace, kind: 'note', taskId,
+        baseUrl: config.baseUrl, apiKey: key, namespace: binding.namespace, kind: 'note', taskId,
         requestTimeoutMs: 15000, reportFailure: true,
       })
       return { status: value.status }
     },
-    async addMemory(projectId: any, { content, kind = 'note' }: any = {}) {
-      const { channel, key } = await projectChannel(projectId)
+
+    async addMemory(bindingId: any, { content, kind = 'note' }: any = {}) {
+      const { binding, key } = await bindingForCall(bindingId)
       const value = await rememberProjectMemory({
-        baseUrl: config.baseUrl, apiKey: key, namespace: channel.namespace, kind, content,
+        baseUrl: config.baseUrl, apiKey: key, namespace: binding.namespace, kind, content,
         requestTimeoutMs: 30000, pollTimeoutMs: 30000, pollIntervalMs: 1400,
       })
       return { status: value.status, taskId: value.task_id, kind: value.kind }
     },
+
     async status(): Promise<any> {
-      const memorax = await memoraxStatus()
-      const local = await readLocalBindings()
       return {
         messagingAvailable: Boolean(channelService()),
-        bots: [], groups: [], memorax,
-        channels: (Object.values(local.channels || {}) as any[]).map(({ projectId, projectName, chatName, platform, chatId, managed: isManaged }) => ({
-          projectId, projectName, chatName, platform, chatId, managed: isManaged === true,
-        })),
+        memorax: await memoraxStatus(),
+        bindings: await listBindings(),
       }
     },
+
     async bind({
-      apiKey, projectName = '', projectRef = null, chatId, chatName, botIds, projectId, replaceExisting = false,
+      apiKey, credentialRef, label = '', bindingId, chatId, chatName, botIds, replaceExisting = false,
     }: any): Promise<any> {
       return withBindLock(async () => {
         const directory = channelService()
         if (!directory || typeof directory.listBots !== 'function') throw error('UNAVAILABLE', 'DSH 渠道插件未启用', 503)
         if (!chatId || typeof chatId !== 'string') throw error('INVALID', '请选择一个飞书群', 400)
-        if (!projectId || typeof projectId !== 'string') throw error('INVALID', '必须指定要连接的项目', 400)
+        if (bindingId !== undefined && (typeof bindingId !== 'string' || !bindingId.trim())) {
+          throw error('INVALID', 'bindingId 必须是非空字符串', 400)
+        }
+        if (credentialRef !== undefined && (typeof credentialRef !== 'string' || !credentialRef.trim())) {
+          throw error('INVALID', 'credentialRef 必须是非空字符串', 400)
+        }
         const listed = await directory.listBots() || []
         const available = listed.filter((bot: any) => (bot?.channel || bot?.platform) === 'feishu')
           .map((bot: any) => ({ id: String(bot.botId || bot.id), label: bot.label || String(bot.botId || bot.id) }))
@@ -318,7 +261,7 @@ export function createConnectionService(ctx: any, {
         if (Array.isArray(botIds)) {
           const requested = [...new Set(botIds)]
           if (!requested.length || requested.some(id => typeof id !== 'string' || !available.some((bot: any) => bot.id === id))) {
-            throw error('INVALID', '绑定成员包含未获本项目批准或不可用的 Bot', 400)
+            throw error('INVALID', '绑定的 Bot 不属于可用的飞书渠道', 400)
           }
           bots = available.filter((bot: any) => requested.includes(bot.id))
         } else {
@@ -326,108 +269,66 @@ export function createConnectionService(ctx: any, {
         }
         if (!bots.length) throw error('INVALID', '没有找到可绑定的飞书 Bot', 400)
         const namespace = config.namespacePrefix + createHash('sha256').update(chatId).digest('hex').slice(0, 16)
-        const registry: any = await readRegistryForWrite()
-        const local: any = await readBindingsForWrite()
-        const previous = registry.bindings[namespace]
-        const previousChannel = local.channels[namespace]
-        let migratingPrevious = false
-        if (previous) {
-          const issue = managedBindingIssue(previous, config)
-          if (issue) {
-            // Only the old MGMN shape with one matching local stable channel
-            // and namespace may be upgraded; name-only global matches are not.
-            const matchingLocal = (Object.values(local.channels as any) as any[]).filter(channel =>
-              channel?.namespace === namespace && channel?.projectId === projectId && channel?.chatId === chatId)
-            const legacyShape = String(previous.credentialRef || '').startsWith(credentialPrefix)
-              && previous.projectId === previous.projectName
-              && previousChannel?.projectName === previous.projectName
-              && previousChannel?.projectId === projectId
-            if (legacyShape && matchingLocal.length === 1) migratingPrevious = true
-            else if (replaceExisting !== true) throw error('SCOPE_CHANGED', issue, 409)
-          }
-          if (!migratingPrevious && previous.projectId !== projectId) {
-            if (replaceExisting !== true) throw error('ALREADY_BOUND', '该群已绑定到另一个 Memorax 项目，需要确认后才能覆盖', 409)
-          }
-          if (!String(previous.credentialRef || '').startsWith(credentialPrefix) && replaceExisting !== true) {
-            throw error('ALREADY_BOUND', '该群已有旧版 Memorax 绑定，需要确认后才能覆盖', 409)
+        const doc = await store.read()
+        const previousByChat = Object.values(doc.bindings).find(binding => binding.chatId === chatId)
+        const requestedId = typeof bindingId === 'string' ? bindingId.trim() : null
+        const effectiveId = requestedId || previousByChat?.bindingId
+          || `feishu-${namespace.slice(-16).toUpperCase()}`
+        const previousById = doc.bindings[effectiveId]
+        if (previousById && previousById.chatId !== chatId) {
+          throw error('ALREADY_BOUND', '该绑定 ID 已连接到另一个飞书群，请先解绑原群', 409)
+        }
+        if (previousByChat && previousByChat.bindingId !== effectiveId && replaceExisting !== true) {
+          throw error('ALREADY_BOUND', '该群已绑定到另一个 Memorax 连接，需要确认后才能覆盖', 409)
+        }
+        for (const other of Object.values(doc.bindings)) {
+          if (other.bindingId === effectiveId || other.chatId === chatId) continue
+          if (other.namespace === namespace) {
+            throw error('ALREADY_BOUND', '该群已有另一种绑定，请先解绑或明确覆盖', 409)
           }
         }
-        if (previousChannel && previousChannel.projectId !== projectId) {
-          if (replaceExisting !== true) throw error('ALREADY_BOUND', '本地记录显示该群已绑定到另一个项目，需要确认后才能覆盖', 409)
-        }
-        for (const [otherNamespace, other] of Object.entries(registry.bindings as any) as [string, any][]) {
-          if (otherNamespace === namespace) continue
-          if (other?.projectId === projectId || other?.managed?.projectId === projectId) {
-            throw error('INVALID', '该项目已经连接到另一个飞书群，首发隔离要求一群一项目', 400)
-          }
-        }
-        for (const [otherNamespace, other] of Object.entries(local.channels as any) as [string, any][]) {
-          if (otherNamespace !== namespace && other?.projectId === projectId) {
-            throw error('INVALID', '本地记录显示该项目已经连接到另一个飞书群', 400)
-          }
-        }
-        const reusableRef = previous && String(previous.credentialRef || '').startsWith(credentialPrefix)
-          ? previous.credentialRef : null
-        const credentialRef = reusableRef || `${credentialPrefix}${namespace.slice(-16).toUpperCase()}`
-        if (!credentials()) throw error('UNAVAILABLE', 'DSH 凭据服务未启用', 503)
+        const providedRef = typeof credentialRef === 'string' ? credentialRef.trim() : ''
+        const ref = providedRef || previousByChat?.credentialRef
+          || `${credentialPrefix}${namespace.slice(-16).toUpperCase()}`
         const key = typeof apiKey === 'string' ? apiKey.trim() : ''
-        const existing = await credentials().describe(credentialRef).catch(() => null)
-        if (key && key.length < 20) throw error('INVALID', 'Memorax 项目 API Key 无效', 400)
-        if (!key && !existing?.configured) throw error('INVALID', '请输入 Memorax 项目 API Key', 400)
-
+        if (key && key.length < 20) throw error('INVALID', 'Memorax API Key 无效', 400)
+        if (!credentials()) throw error('UNAVAILABLE', 'DSH 凭据服务未启用', 503)
+        const existingCredential = await credentials().describe(ref).catch(() => null)
+        if (!key && !existingCredential?.configured) {
+          throw error('INVALID', '绑定需要已配置的 Memorax 凭据，或提供新的 API Key', 400)
+        }
+        const previous = previousById || previousByChat
+        const stamp = new Date().toISOString()
+        const record: StoredBinding = {
+          bindingId: effectiveId, namespace, platform: 'feishu', chatId,
+          chatName: typeof chatName === 'string' && chatName ? chatName : chatId,
+          label: typeof label === 'string' ? label.trim() : '',
+          credentialRef: ref, botIds: bots.map((bot: any) => bot.id),
+          createdAt: previous?.createdAt || stamp, updatedAt: stamp,
+        }
         let step = 'credential'
         try {
-          await bindingState.writePending({
-            namespace, projectId, chatId, botIds: bots.map((bot: any) => bot.id), step, startedAt: new Date().toISOString(),
+          await store.writePending({
+            bindingId: effectiveId, namespace, chatId, botIds: record.botIds, step, startedAt: stamp,
           })
-          if (key) await credentials().set(credentialRef, key)
-          step = 'registry'
-          const updatedRegistry = {
-            ...registry,
-            version: 1,
-            bindings: {
-              ...registry.bindings,
-              [namespace]: {
-                projectId,
-                projectName: typeof projectName === 'string' ? projectName.trim() : '',
-                projectRef: typeof projectRef === 'string' && projectRef.trim() ? projectRef.trim() : null,
-                credentialRef,
-                ...(managed ? {
-                  managed: {
-                    owner: 'mgmn', protocolVersion: MANAGED_PROTOCOL_VERSION,
-                    namespacePrefix: config.namespacePrefix, projectId,
-                  },
-                } : {}),
-              },
-            },
-          }
-          await bindingState.writeRegistry(updatedRegistry)
-          step = 'local'
-          const updatedLocal = {
-            ...local,
-            version: 1,
-            channels: {
-              ...local.channels,
-              [namespace]: {
-                namespace, platform: 'feishu', chatId, chatName: chatName || chatId,
-                projectId, projectName, botIds: bots.map((bot: any) => bot.id),
-                managed: Boolean(managed), updatedAt: new Date().toISOString(),
-              },
-            },
-          }
-          await bindingState.writeLocal(updatedLocal)
-          await bindingState.clearPending()
+          if (key) await credentials().set(ref, key)
+          step = 'binding'
+          const next = { ...doc.bindings }
+          if (previousByChat && previousByChat.bindingId !== effectiveId) delete next[previousByChat.bindingId]
+          next[effectiveId] = record
+          await store.write({ version: 1, bindings: next })
+          await store.clearPending()
           return {
-            ok: true, namespace, chatName: chatName || chatId,
-            bots: bots.map((bot: any) => bot.label), configured: true, projectId,
+            ok: true, bindingId: effectiveId, namespace, chatId, chatName: record.chatName,
+            label: record.label, botIds: record.botIds, configured: true,
           }
         } catch (failure: any) {
           try {
-            await bindingState.writePending({
-              namespace, projectId, chatId, botIds: bots.map((bot: any) => bot.id), step,
-              startedAt: new Date().toISOString(), needsReview: true,
+            await store.writePending({
+              bindingId: effectiveId, namespace, chatId, botIds: record.botIds, step,
+              startedAt: stamp, needsReview: true,
             })
-          } catch { /* The original failure remains authoritative. */ }
+          } catch { /* original failure remains authoritative */ }
           if (failure?.code && failure?.status) {
             throw error(failure.code, `绑定未完成（阶段：${step}），已保留待核对状态：${failure.message}`, failure.status)
           }

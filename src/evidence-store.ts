@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 
-export const SEARCH_EVIDENCE_VERSION = 2
 export const EVIDENCE_TTL_MS = 10 * 60 * 1000
-export const EVIDENCE_MAX_PER_PROJECT = 200
+export const EVIDENCE_MAX_PER_BINDING = 200
 
 /** Test seam: production always reads the wall clock. */
 export const evidenceClock = { now: () => Date.now() }
@@ -15,18 +14,18 @@ function ledger() {
     holder[LEDGER] = {
       entries: new Map(),
       latest: new Map(),
-      byProject: new Map(),
+      byBinding: new Map(),
     }
   }
   return holder[LEDGER]
 }
 
-function memoryKey(projectId: any, namespace: any, memoryId: any) {
-  return `${projectId || ''}\0${namespace || ''}\0${memoryId}`
+function memoryKey(bindingId: any, namespace: any, memoryId: any) {
+  return `${bindingId || ''}\0${namespace || ''}\0${memoryId}`
 }
 
-function projectKey(projectId: any) {
-  return projectId || '__no_project__'
+function bindingKey(bindingId: any) {
+  return bindingId || '__no_binding__'
 }
 
 function contentVersion(memory: any) {
@@ -38,44 +37,44 @@ function prune(now: any) {
   for (const [ref, entry] of state.entries) {
     if (entry.expiresAt <= now) {
       state.entries.delete(ref)
-      const latestRef = state.latest.get(memoryKey(entry.projectId, entry.namespace, entry.memoryId))
-      if (latestRef === ref) state.latest.delete(memoryKey(entry.projectId, entry.namespace, entry.memoryId))
-      state.byProject.get(projectKey(entry.projectId))?.delete(ref)
+      const latestRef = state.latest.get(memoryKey(entry.bindingId, entry.namespace, entry.memoryId))
+      if (latestRef === ref) state.latest.delete(memoryKey(entry.bindingId, entry.namespace, entry.memoryId))
+      state.byBinding.get(bindingKey(entry.bindingId))?.delete(ref)
     }
   }
 }
 
-function evictProject(projectId: any, limit: any) {
+function evictBinding(bindingId: any, limit: any) {
   const state = ledger()
-  const key = projectKey(projectId)
-  const refs = state.byProject.get(key)
+  const key = bindingKey(bindingId)
+  const refs = state.byBinding.get(key)
   if (!refs) return
   while (refs.size > limit) {
     const oldest = refs.values().next().value
     refs.delete(oldest)
     const entry = state.entries.get(oldest)
     state.entries.delete(oldest)
-    if (entry && state.latest.get(memoryKey(entry.projectId, entry.namespace, entry.memoryId)) === oldest) {
-      state.latest.delete(memoryKey(entry.projectId, entry.namespace, entry.memoryId))
+    if (entry && state.latest.get(memoryKey(entry.bindingId, entry.namespace, entry.memoryId)) === oldest) {
+      state.latest.delete(memoryKey(entry.bindingId, entry.namespace, entry.memoryId))
     }
   }
 }
 
 function issue({
-  projectId = null, namespace = null, scopeKey = null, query, requestedView, results,
-  workFilter = null, ttlMs = EVIDENCE_TTL_MS, maxPerProject = EVIDENCE_MAX_PER_PROJECT,
+  bindingId = null, namespace = null, scopeKey = null, query, requestedView, results,
+  filter = null, ttlMs = EVIDENCE_TTL_MS, maxPerBinding = EVIDENCE_MAX_PER_BINDING,
 }: any) {
   const now = evidenceClock.now()
   prune(now)
   const state = ledger()
-  const refs = state.byProject.get(projectKey(projectId)) || new Set()
-  state.byProject.set(projectKey(projectId), refs)
+  const refs = state.byBinding.get(bindingKey(bindingId)) || new Set()
+  state.byBinding.set(bindingKey(bindingId), refs)
   for (const item of results || []) {
     if (!item?.id) continue
     const ref = `ev-${randomUUID()}`
     const entry = {
       ref,
-      projectId,
+      bindingId,
       namespace,
       scopeKey,
       memoryId: item.id,
@@ -88,33 +87,33 @@ function issue({
       readAt: new Date(now).toISOString(),
       expiresAt: now + ttlMs,
       memory: item.memory,
-      workFilter: workFilter ? JSON.parse(JSON.stringify(workFilter)) : null,
+      filter: filter ? JSON.parse(JSON.stringify(filter)) : null,
     }
     state.entries.set(ref, entry)
-    state.latest.set(memoryKey(projectId, namespace, item.id), ref)
+    state.latest.set(memoryKey(bindingId, namespace, item.id), ref)
     refs.add(ref)
     item.evidenceRef = ref
   }
-  evictProject(projectId, maxPerProject)
+  evictBinding(bindingId, maxPerBinding)
   return results
 }
 
 export function rememberSharedEvidence(namespace: any, value: any, context: any = {}) {
   return issue({
-    projectId: context.projectId ?? null,
+    bindingId: context.bindingId ?? null,
     namespace,
     scopeKey: context.scopeKey ?? null,
     query: value.query,
     requestedView: value.requestedView,
     results: value.results,
-    workFilter: context.workFilter ?? null,
+    filter: context.filter ?? null,
     ttlMs: context.ttlMs,
-    maxPerProject: context.maxPerProject,
+    maxPerBinding: context.maxPerBinding,
   })
 }
 
 function verdict(entry: any) {
-  if (!entry.projectId || !entry.namespace || !entry.scopeKey) return 'unknown_source'
+  if (!entry.bindingId || !entry.namespace || !entry.scopeKey) return 'unknown_source'
   if (entry.projection !== 'raw') return 'not_raw'
   if (entry.rawMissing === true) return 'raw_missing'
   if (entry.truncated === true) return 'truncated'
@@ -124,37 +123,37 @@ function verdict(entry: any) {
 
 export class SearchEvidenceStore {
   ttlMs: number
-  maxPerProject: number
+  maxPerBinding: number
 
-  constructor({ ttlMs = EVIDENCE_TTL_MS, maxPerProject = EVIDENCE_MAX_PER_PROJECT }: any = {}) {
+  constructor({ ttlMs = EVIDENCE_TTL_MS, maxPerBinding = EVIDENCE_MAX_PER_BINDING }: any = {}) {
     this.ttlMs = ttlMs
-    this.maxPerProject = maxPerProject
+    this.maxPerBinding = maxPerBinding
   }
 
-  record(projectId: any, value: any, { scopeKey = null, workFilter = null }: any = {}) {
+  record(bindingId: any, value: any, { scopeKey = null, filter = null }: any = {}) {
     issue({
-      projectId,
+      bindingId,
       namespace: value.namespace ?? null,
       scopeKey,
       query: value.query,
       requestedView: value.requestedView,
       results: value.results,
-      workFilter,
+      filter,
       ttlMs: this.ttlMs,
-      maxPerProject: this.maxPerProject,
+      maxPerBinding: this.maxPerBinding,
     })
     return value
   }
 
-  lookup(projectId: any, namespace: any, locator: any, { scopeKey = null }: any = {}) {
+  lookup(bindingId: any, namespace: any, locator: any, { scopeKey = null }: any = {}) {
     const now = evidenceClock.now()
     const state = ledger()
     const entry = typeof locator !== 'string' || !locator ? null
       : locator.startsWith('ev-')
         ? state.entries.get(locator)
-        : state.entries.get(state.latest.get(memoryKey(projectId, namespace, locator)) || '')
+        : state.entries.get(state.latest.get(memoryKey(bindingId, namespace, locator)) || '')
     if (!entry) return { status: 'not_found' }
-    if (entry.projectId !== projectId || entry.namespace !== namespace) return { status: 'unknown_source' }
+    if (entry.bindingId !== bindingId || entry.namespace !== namespace) return { status: 'unknown_source' }
     if (!scopeKey || entry.scopeKey !== scopeKey) return { status: 'scope_mismatch' }
     if (entry.expiresAt <= now) return { status: 'expired', entry }
     const status = verdict(entry)
@@ -162,11 +161,11 @@ export class SearchEvidenceStore {
     return { status: 'verified', entry }
   }
 
-  verify(projectId: any, namespace: any, ids: any, options = {}) {
+  verify(bindingId: any, namespace: any, ids: any, options = {}) {
     const verified = []
     for (const locator of ids) {
       if (typeof locator !== 'string' || !locator) continue
-      const lookup = this.lookup(projectId, namespace, locator, options)
+      const lookup = this.lookup(bindingId, namespace, locator, options)
       if (lookup.status !== 'verified') continue
       const entry = lookup.entry
       verified.push({
@@ -188,18 +187,18 @@ export class SearchEvidenceStore {
   }
 
   /** Remove one entry after a controlled scope revocation or session reset. */
-  invalidate(projectId: any, namespace: any, locator: any) {
+  invalidate(bindingId: any, namespace: any, locator: any) {
     const state = ledger()
     const ref = typeof locator === 'string' && locator.startsWith('ev-')
       ? locator
-      : state.latest.get(memoryKey(projectId, namespace, locator)) || null
+      : state.latest.get(memoryKey(bindingId, namespace, locator)) || null
     if (!ref) return false
     const entry = state.entries.get(ref)
     state.entries.delete(ref)
     if (entry) {
-      const key = memoryKey(entry.projectId, entry.namespace, entry.memoryId)
+      const key = memoryKey(entry.bindingId, entry.namespace, entry.memoryId)
       if (state.latest.get(key) === ref) state.latest.delete(key)
-      state.byProject.get(projectKey(entry.projectId))?.delete(ref)
+      state.byBinding.get(bindingKey(entry.bindingId))?.delete(ref)
     }
     return Boolean(entry)
   }
@@ -209,5 +208,5 @@ export function resetSharedEvidenceForTests() {
   const state = ledger()
   state.entries.clear()
   state.latest.clear()
-  state.byProject.clear()
+  state.byBinding.clear()
 }

@@ -57,15 +57,15 @@ function rawMissingFlag(item: any, data: any) {
   return null
 }
 
-function normalizeWorkFilter(filter: any) {
+function normalizeSearchFilter(filter: any) {
   if (filter === undefined || filter === null) return undefined
-  if (typeof filter !== 'object' || Array.isArray(filter)) throw new Error('工作检索过滤条件格式无效。')
+  if (typeof filter !== 'object' || Array.isArray(filter)) throw new Error('检索过滤条件格式无效。')
   const sessionId = typeof filter.sessionId === 'string' ? filter.sessionId.trim() : ''
-  if (!sessionId || sessionId.length > 255) throw new Error('工作检索过滤缺少合法的写入会话映射。')
+  if (!sessionId || sessionId.length > 255) throw new Error('检索过滤缺少合法的会话 ID。')
   const terms: any[] = [{ session_id: { eq: sessionId } }]
   if (filter.createdAtGte !== undefined) {
     const stamp = typeof filter.createdAtGte === 'string' ? filter.createdAtGte.trim() : ''
-    if (!stamp || Number.isNaN(Date.parse(stamp))) throw new Error('工作检索的起始时间格式无效。')
+    if (!stamp || Number.isNaN(Date.parse(stamp))) throw new Error('检索过滤的起始时间格式无效。')
     terms.push({ created_at: { gte: stamp } })
   }
   return { and: terms }
@@ -86,7 +86,7 @@ export async function searchProjectMemory({
   topK = 4,
   view = 'summary',
   options = {},
-  workFilter,
+  filter,
   signal,
   timeoutMs = 60000,
   maxItemChars = MAX_RESULT_CHARS,
@@ -99,7 +99,7 @@ export async function searchProjectMemory({
   if (!Number.isInteger(k) || k < 1 || k > 10) throw new Error('top_k 必须是 1–10 的整数。')
   const requestedView = options?.view ?? view ?? 'summary'
   if (!SEARCH_VIEWS.includes(requestedView)) throw new Error(`不支持的检索视图：${String(requestedView)}。`)
-  const filters = normalizeWorkFilter(options?.workFilter ?? workFilter)
+  const filters = normalizeSearchFilter(options?.filter ?? filter)
   if (filters && options?.rawFilters !== undefined) throw new Error('不接受调用方直接提供的原始过滤条件。')
   const body: any = {
     user_id: namespace,

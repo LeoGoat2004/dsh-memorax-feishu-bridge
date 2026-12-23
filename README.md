@@ -1,31 +1,57 @@
-# MemoraX Feishu Bridge for MGMN
+# MemoraX Feishu Bridge
 
-This package is the Feishu/Memorax connection-service used by MGMN. Channel transport is owned by [`@xmanrui/dsh-im`](https://github.com/xmanrui/dsh-im) `5.14.1`; MGMN and this bridge use its public `dshIm` Host service (`listBots`, `listTargets`, `describeConversation`). The old `ctx.im` / `ctx.imConnector` integration and the standalone `memorax_feishu_*` tools have been removed.
+A standalone DSH plugin and embeddable connection module for connecting **one Feishu group to one Memorax namespace**. Channel transport and Feishu identity belong to [`@xmanrui/dsh-im`](https://github.com/xmanrui/dsh-im) `5.14.1`; this package reads only its public `dshIm` Host service (`listBots`, `describeConversation`).
 
-## Current integration status and known coupling
+The bridge is host-neutral. It has no MGMN project model, no work receipts, no private memory and no managed-binding protocol. Its only vocabulary is a generic **binding**: `bindingId`, Feishu chat, Memorax namespace, credential reference and optional label.
 
-**Standalone DSH plugin use is not available in this release.** The DSH profile entry is a no-op; the package currently exposes a library module consumed by MGMN. An independent Feishu↔Memorax plugin entry (its own tools/configuration) has not yet been built.
+## Standalone plugin
 
-The connection-service also retains an **MGMN-specific managed-binding layer**: `managed.owner = 'mgmn'`, `MEMORAX_MGMN_` credential prefix, protocol-version checks and legacy MGMN-binding migration branches. This layer is optional for the generic Memorax connection core (`managed` defaults to false and `credentialPrefix` defaults to `MEMORAX_BRIDGE_`), but it should not live in a reusable bridge. The follow-up first task is to move this policy to MGMN, restore a standalone bridge entry, and keep only neutral group↔Memorax binding, credentials, evidence and writes in this package.
+1. Configure a Feishu Bot in dsh-im.
+2. Store the target Memorax project API key in DSH Credentials with a reference name (for example via your normal DSH credential setup). The API key is never passed through a model tool.
+3. Enable this plugin. Its DSH entry registers the following tools; it no longer has an empty entry point.
+4. In the Feishu group, bind the current group with `memorax_feishu_bind({ credentialRef, label? })`. The bridge derives the namespace from the group id and records the binding itself.
+5. Use `memorax_feishu_search`, `memorax_feishu_remember`, `memorax_feishu_task_status`, `memorax_feishu_status` and `memorax_feishu_unbind` in the same group.
 
-## Responsibilities
+The default standalone store is `~/.dsh/memorax-feishu-bridge/bindings.json` (override with `registryPath` in plugin config). No `.credentials.yaml`, API key or chat text is copied into it. The old shared `~/.dsh/feishu-memorax-bindings.json` and `mgmn/integrations.json` are **not read by this plugin**; MGMN performs its own one-time migration into its private bridge store.
 
-- Bind one Feishu group (MGMN project) to one Memorax project using an opaque namespace derived from the chat id.
-- Store only the Memorax API key through DSH Credentials; never return it or store it in project files.
-- Search with scoped image/version evidence; verify evidence before a write is submitted.
-- Submit approved memories through the shared write contract and report `processing`, `saved`, `failed`, or `unknown`.
+The plugin also provides the Host service `memoraxFeishuBridge` for programmatic consumers.
 
-Channel selection, group targets, message replies and platform permissions belong to `dsh-im`. This package only validates the Feishu bot through `dshIm.listBots()` when MGMN binds a group. QQ/WeChat memory bridges should implement the same connection-service boundary rather than adding platform checks to MGMN.
+## Embedding interface
 
-## Entrypoints
+`@memorax-hackathon/dsh-memorax-feishu-bridge/connection-service` exports:
 
-- `@memorax-hackathon/dsh-memorax-feishu-bridge/connection-service` — typed `createConnectionService(ctx, options)` used by MGMN.
-- The DSH profile plugin entry is currently a no-op; no standalone tools or listeners are registered yet.
+```ts
+createConnectionService(ctx, {
+  config?: { baseUrl?, namespacePrefix?, registryPath?, topK?, pollTimeoutMs?, pollIntervalMs?, requestTimeoutMs? },
+  registryPath?: string,
+  credentialPrefix?: string, // default: MEMORAX_BRIDGE_
+})
+```
+
+The returned module exposes generic operations; callers choose an opaque `bindingId` and map it to their own domain:
+
+- `bind({ bindingId?, chatId, chatName?, label?, apiKey? | credentialRef?, botIds?, replaceExisting? })`
+- `unbind(bindingId)`, `listBindings()`, `getBinding(bindingId)`, `bindingForChat(chatId)`
+- `searchMemories(bindingId, query, topK?, { view?, scopeKey?, filter? })`
+- `verifySearchEvidence(bindingId, evidenceRefs?, { scopeKey? })`
+- `startMemory(bindingId, content, expectedNamespace)`, `memoryStatus(bindingId, taskId, expectedNamespace)`, `addMemory(bindingId, { content, kind? })`
+- `status()`
+
+`apiKey`/`credentialRef` resolution uses DSH Credentials and is never returned as a plaintext key. `filter` is a generic `{ sessionId, createdAtGte? }` search filter; callers create it from their own domain state. A `credentialRef` supplied by the host is not deleted on unbind; generated credentials with the configured prefix are cleaned up when no longer referenced.
+
+## Boundaries
+
+- One Feishu group maps to one Memorax namespace. The namespace is `namespacePrefix + sha256(chatId).slice(0,16)`; raw group ids are not sent to Memorax.
+- One binding has one Feishu group; a host must resolve conflicts explicitly with `replaceExisting: true`.
+- Bindings and pending bind steps are written atomically; partial failed binds never report success. Nothing is sent to Memorax during `bind`.
+- Writes are asynchronous; `remember` only reports saved after the status endpoint confirms it. Unknown outcomes are never blindly resent.
+- Search hits carry scope evidence; only an untruncated raw re-read can be treated as verified content.
+- MGMN-specific project identity, permission checks, work-reference filters and UI stay in MGMN's adapter, not here.
 
 ## Requirements
 
 - DSH Desktop/Web `0.3.0-rc.4`
-- `@xmanrui/dsh-im` `5.14.1` with the Feishu channel configured
-- A Memorax project and scoped API key
+- `@xmanrui/dsh-im` `5.14.1` with a Feishu channel
+- A Memorax project and API key stored through DSH Credentials
 
-Run `npm run typecheck` and `npm run build` in this package after changes.
+Development: `npm run typecheck`, `npm test`. The neutral binding example is in [`bindings.example.json`](bindings.example.json).

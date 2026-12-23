@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MemoraX Feishu Group Bridge",
-    "description": "把飞书群聊绑定到 MemoraX 项目：通过 DSH IM 的会话与消息确定当前飞书群，使用该项目的专属 API Key 调用 MemoraX 官方接口。未绑定的群会被拒绝。"
+    "description": "可独立使用的飞书 Memorax 桥：自己保存中立的群绑定、作用域证据和已确认的记忆写入；渠道身份只通过 dsh-im 获取。"
   }
 }

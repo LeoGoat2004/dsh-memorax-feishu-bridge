@@ -1,13 +1,13 @@
 # MemoraX Feishu group bridge.
-# The bundle is generic: it carries no Feishu chat IDs, MemoraX project IDs, or
-# API keys. Each installation keeps those in a user-level binding registry and
-# the DSH credential store.
+# The bundle is neutral: it carries no Feishu chat IDs, project names, or API
+# keys. Each installation keeps bindings in its own registry and credentials
+# in the DSH credential store.
 - insert:
     - id: memorax-feishu-bridge
       name: '@memorax-hackathon/dsh-memorax-feishu-bridge'
       config:
         baseUrl: 'https://platform.memoraxai.com'
-        # Project bindings are in ~/.dsh/feishu-memorax-bindings.json by default.
+        # Bindings are in ~/.dsh/memorax-feishu-bridge/bindings.json by default.
         # Override registryPath here when a deployment uses another file.
         # registryPath: 'C:/path/to/feishu-memorax-bindings.json'
         topK: 4

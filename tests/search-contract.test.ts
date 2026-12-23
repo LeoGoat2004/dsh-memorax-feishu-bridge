@@ -128,11 +128,11 @@ test('missing structures are errors, empty arrays are valid, and truncation is e
   assert.equal(value.truncated, true)
 })
 
-test('trusted work filters are encoded narrowly and a timeout is not an empty result', async (t: any) => {
+test('trusted scoped filters are encoded narrowly and a timeout is not an empty result', async (t: any) => {
   const calls = mockFetch(t, () => completed([]))
   await searchProjectMemory({
     ...base,
-    workFilter: { sessionId: 'synthetic-submission-1', createdAtGte: '2026-01-01T00:00:00Z' },
+    filter: { sessionId: 'synthetic-submission-1', createdAtGte: '2026-01-01T00:00:00Z' },
   })
   assert.deepEqual(calls.at(-1).body.filters, {
     and: [
@@ -140,8 +140,8 @@ test('trusted work filters are encoded narrowly and a timeout is not an empty re
       { created_at: { gte: '2026-01-01T00:00:00Z' } },
     ],
   })
-  await assert.rejects(() => searchProjectMemory({ ...base, workFilter: { sessionId: '  ' } }), /缺少合法的写入会话映射/)
-  await assert.rejects(() => searchProjectMemory({ ...base, workFilter: { sessionId: 's', createdAtGte: 'not-a-date' } }), /起始时间/)
+  await assert.rejects(() => searchProjectMemory({ ...base, filter: { sessionId: '  ' } }), /缺少合法的会话 ID/)
+  await assert.rejects(() => searchProjectMemory({ ...base, filter: { sessionId: 's', createdAtGte: 'not-a-date' } }), /起始时间/)
   assert.equal(calls.length, 1)
 
   globalThis.fetch = async (_url: any, options: any) => await new Promise((_resolve, reject) => {

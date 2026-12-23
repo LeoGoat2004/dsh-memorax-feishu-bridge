@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MemoraX Feishu Group Bridge",
-    "description": "Binds Feishu/Lark group chats served by the DSH IM connector to MemoraX projects: resolve the current group from the IM session and call the MemoraX API with that project's own API key. Unbound groups are rejected."
+    "description": "Standalone Feishu/Lark bridge for Memorax. Owns a neutral group binding, scoped search evidence and approved memory writes; uses dsh-im for channel identity."
   }
 }

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 export const DEFAULT_BASE_URL = 'https://platform.memoraxai.com'
 export const DEFAULT_NAMESPACE_PREFIX = 't4-feishugroup-'
-export const DEFAULT_REGISTRY_PATH = join(homedir(), '.dsh', 'feishu-memorax-bindings.json')
+export const DEFAULT_REGISTRY_PATH = join(homedir(), '.dsh', 'memorax-feishu-bridge', 'bindings.json')
 
 function expandHome(value: any) {
   if (typeof value !== 'string' || value.trim() === '') return undefined

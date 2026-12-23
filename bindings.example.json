@@ -1,11 +1,17 @@
 {
   "version": 1,
-  "defaultNamespace": "t4-feishugroup-<first-16-hex-of-sha256-of-group-chat-id>",
   "bindings": {
-    "t4-feishugroup-<first-16-hex-of-sha256-of-group-chat-id>": {
-      "projectId": "<MemoraX project id>",
-      "projectName": "<MemoraX project name>",
-      "credentialRef": "<NAME OF THE PROJECT-SCOPED READ/WRITE KEY IN DSH CREDENTIALS>"
+    "binding-feishu-example": {
+      "bindingId": "binding-feishu-example",
+      "namespace": "t4-feishugroup-<16-hex-of-chat-id-hash>",
+      "platform": "feishu",
+      "chatId": "oc_<chat-id>",
+      "chatName": "Example group",
+      "label": "Example Memorax connection",
+      "credentialRef": "MEMORAX_BRIDGE_<16-HEX>",
+      "botIds": ["bot_<bot-id>"],
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
     }
   }
 }
